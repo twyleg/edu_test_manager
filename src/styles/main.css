@@ -2149,3 +2149,13 @@ body:has(.progress-island) {
 .subtask-body > .documentation-export {
   border-top: 0;
 }
+
+.version-selector {
+  margin: 1rem auto;
+  max-width: 1200px;
+  padding: 0 1rem;
+}
+
+.version-selector select {
+  max-width: 100%;
+}

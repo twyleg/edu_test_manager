@@ -1,0 +1,21 @@
+name: Request preview rebuild
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed, edited]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publication workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run deploy-pages.yml --ref "$DEFAULT_BRANCH"
