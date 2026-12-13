@@ -3,6 +3,7 @@ import '@fontsource-variable/manrope';
 import { googleAllowed, localOnly, mountPrivacy } from './privacy';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './styles/main.css';
+import { anonymizePdf } from './anonymize';
 import { BatchSendTask } from './batchSend';
 import { DraftTask } from './drafts';
 import { DocumentationTask } from './documentation';
@@ -28,7 +29,7 @@ import { openNewFolderDialog } from './folderDialog';
 import { hasGoogleConfig } from './config';
 import { movePage } from './pageEdits';
 import { groupPages } from './grouping';
-import { renderApp, type AppState } from './view';
+import { escapeHtml, renderApp, type AppState } from './view';
 import { mountVersions } from './versions';
 
 void mountVersions();
@@ -67,7 +68,38 @@ let courseMenuOpen = false;
 let studentMenuOpen = false;
 let sourceBytes: Uint8Array | undefined;
 let controller: AbortController | undefined;
-let pickerTask: 'preparation' | 'slice' | 'match' | 'drafts' = 'slice';
+let pickerTask: 'preparation' | 'slice' | 'match' | 'drafts' | 'anonymize' = 'slice';
+let anonymizeSource: DriveItem | undefined;
+let anonymizeResult: { exam: string; key: string; pages: number[] } | undefined;
+
+async function createAnonymous(): Promise<void> {
+  if (!anonymizeSource) {
+    return;
+  }
+  if (anonymizeResult) {
+    URL.revokeObjectURL(anonymizeResult.exam);
+    URL.revokeObjectURL(anonymizeResult.key);
+    anonymizeResult = undefined;
+  }
+  state.busy = 'anonymize';
+  state.error = '';
+  render();
+  try {
+    const bytes = await drive.downloadPdf(anonymizeSource, new AbortController().signal);
+    const result = await anonymizePdf(bytes);
+    anonymizeResult = {
+      exam: URL.createObjectURL(result.exam),
+      key: URL.createObjectURL(result.key),
+      pages: result.pages,
+    };
+  } catch (error) {
+    state.error = errorMessage(error);
+  } finally {
+    state.busy = '';
+    render();
+  }
+}
+
 const examCache = new ExamCache(drive);
 examCache.setCourse(paths.course?.id);
 const matching = new MatchingTask(
@@ -249,6 +281,9 @@ function render(): void {
       studentMenuOpen,
     ),
     state.task === 'documentation' ? documentation.render(state.connected && !state.busy) : '',
+    state.task === 'anonymize'
+      ? `<section id="panel-anonymize" role="tabpanel" aria-labelledby="task-anonymize" class="workspace-panel"><h1>Create anonymized exam</h1><p>Choose a PDF using the exam template. QR-marked pages are treated as front pages; other pages are left unchanged. Review every page before sharing: names outside the header or missed QR markers will remain visible.</p><button id="anonymize-pick" class="btn btn-outline-secondary" ${state.busy ? 'disabled' : ''}>Choose PDF from Drive</button> <span>${anonymizeSource ? escapeHtml(anonymizeSource.name) : 'No PDF selected'}</span> <button id="anonymize-create" class="btn btn-primary" ${!anonymizeSource || state.busy ? 'disabled' : ''}>Create PDFs</button>${anonymizeResult ? `<p>QR markers found on pages ${anonymizeResult.pages.join(', ')}. Check the anonymized PDF and the matching file before use.</p><p><a href="${anonymizeResult.exam}" download="anonymized.pdf">Download anonymized PDF</a> · <a href="${anonymizeResult.key}" download="matching-key.pdf">Download matching file (contains names)</a></p>` : ''}</section>`
+      : '',
   );
   for (const id of [
     paths.csv ? 'match-csv' : '',
@@ -771,6 +806,18 @@ app.addEventListener('click', (event) => {
       );
       return;
     }
+    if (target.id === 'anonymize-pick') {
+      globalPicker = undefined;
+      pickerTask = 'anonymize';
+      state.busy = 'picker';
+      render();
+      drive.openPicker('pdf');
+      return;
+    }
+    if (target.id === 'anonymize-create') {
+      void createAnonymous();
+      return;
+    }
     if (target.id === 'prep-input') {
       globalPicker = undefined;
       pickerTask = 'preparation';
@@ -1015,7 +1062,7 @@ app.addEventListener('keydown', (event) => {
   if (!target.dataset.task || state.busy) {
     return;
   }
-  const tabs = ['preparation', 'slice', 'match', 'documentation', 'drafts', 'send'];
+  const tabs = ['preparation', 'slice', 'match', 'documentation', 'drafts', 'send', 'anonymize'];
   const index = tabs.indexOf(state.task);
   const next =
     event.key === 'ArrowRight'
@@ -1186,6 +1233,16 @@ function initializeGoogle(): void {
             return;
           }
           selectStudentList(item);
+          return;
+        }
+        if (pickerTask === 'anonymize') {
+          if (anonymizeResult) {
+            URL.revokeObjectURL(anonymizeResult.exam);
+            URL.revokeObjectURL(anonymizeResult.key);
+          }
+          anonymizeResult = undefined;
+          anonymizeSource = item;
+          render();
           return;
         }
         if (pickerTask === 'preparation') {

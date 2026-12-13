@@ -2,7 +2,7 @@ import { getGoogleConfigError, hasGoogleConfig } from './config';
 import type { DriveItem, ExamFile, PageScan } from './types';
 
 export interface AppState {
-  task: 'preparation' | 'slice' | 'match' | 'documentation' | 'drafts' | 'send';
+  task: 'preparation' | 'slice' | 'match' | 'documentation' | 'drafts' | 'send' | 'anonymize';
   expanded: Record<'setup' | 'review' | 'save', boolean>;
   ready: boolean;
   connected: boolean;
@@ -20,7 +20,8 @@ export interface AppState {
     | 'documentation'
     | 'drafts'
     | 'send'
-    | 'preparation';
+    | 'preparation'
+    | 'anonymize';
   source?: DriveItem;
   correctedPdfs?: DriveItem[];
   inputFolder?: DriveItem;
@@ -90,6 +91,7 @@ export function renderApp(
   workflowPanel = '',
   workflowInputs = '',
   documentationPanel = '',
+  anonymizePanel = '',
 ): string {
   const { busy, pages, files } = state;
   const processing = busy === 'scan' || busy === 'split' || busy === 'upload';
@@ -135,7 +137,7 @@ export function renderApp(
     <main class="shell">
       ${workflowPanel}
       <nav class="task-tabs" role="tablist" aria-label="Tasks">
-        ${(['preparation', 'slice', 'match', 'documentation', 'drafts', 'send'] as const).map((task, index) => `<button id="task-${task}" role="tab" aria-selected="${state.task === task}" aria-controls="panel-${task}" tabindex="${state.task === task ? 0 : -1}" data-task="${task}" ${disabled(Boolean(busy) || !state.connected)}>${['Import scans', 'Slice exams', 'Match students', 'Create documentation', 'Prepare emails', 'Batch send'][index]}</button>`).join('')}
+        ${(['preparation', 'slice', 'match', 'documentation', 'drafts', 'send', 'anonymize'] as const).map((task, index) => `<button id="task-${task}" role="tab" aria-selected="${state.task === task}" aria-controls="panel-${task}" tabindex="${state.task === task ? 0 : -1}" data-task="${task}" ${disabled(Boolean(busy) || !state.connected)}>${['Import scans', 'Slice exams', 'Match students', 'Create documentation', 'Prepare emails', 'Batch send', 'Anonymize exams'][index]}</button>`).join('')}
       </nav>
       <div id="error" role="alert" ${state.error ? '' : 'hidden'} class="alert alert-danger">${escapeHtml(state.error)}</div>
       ${!state.connected && !state.localOnly ? '<section class="workspace-panel connection-start"><h1>Connect to start</h1><p>Use Connect Google in the header to enable tasks and choose your course, student list, and test.</p></section>' : ''}
@@ -145,6 +147,7 @@ export function renderApp(
       ${state.task === 'drafts' ? draftsPanel : ''}
       ${state.task === 'send' ? sendPanel : ''}
       ${state.task === 'preparation' ? preparationPanel : ''}
+      ${state.task === 'anonymize' ? anonymizePanel : ''}
       <div id="panel-slice" role="tabpanel" aria-labelledby="task-slice" ${state.task === 'slice' ? '' : 'hidden'}>
       ${!hasGoogleConfig() ? `<aside class="setup-note" role="alert"><strong>Check your Google Drive configuration.</strong> ${escapeHtml(getGoogleConfigError()!)} See the README for setup. You can try slicing a local PDF below.</aside>` : ''}
       ${pages.length ? `<div class="batch-actions"><button id="reset" class="btn btn-sm btn-outline-secondary" ${disabled(Boolean(busy))}>Start a new batch</button></div>` : ''}
