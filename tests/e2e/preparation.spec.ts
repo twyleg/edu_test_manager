@@ -153,6 +153,7 @@ test('confirms course setup, creates a test with retry, then imports scans into 
   expect(find('LZKs').parents).toEqual(['course']);
   expect(find('Klausuren').parents).toEqual(['course']);
   expect(find('01_Kräfte-und-Bewegung').parents).toEqual([find('Klausuren').id]);
+  expect(find('00_Misc').parents).toEqual([find('01_Kräfte-und-Bewegung').id]);
   expect(find('01_Scans').parents).toEqual([find('01_Kräfte-und-Bewegung').id]);
   expect(copies[0]).toEqual({
     source: 'original',

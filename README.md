@@ -102,7 +102,7 @@ During downloading, scanning, preparation or upload, the active banner is muted 
 ## Course setup, tests and scan import
 
 1. Select the **Course directory**, for example `Informatik/08/2026-2027/8a`, in the topbar. Connect Google in the header first. The app checks for `LZKs` and `Klausuren` and asks before creating any missing category folders. Cancel leaves the course unchanged. The subject, school-year and calendar-year hierarchy is maintained manually.
-2. Open **Current test** to choose an existing test, or **Create a new test**. Enter the topic and choose **LZK** or **Klausur**. The app creates the next numbered test folder and its `01_Scans`, `02_Korrigiert`, `03_Split` and `04_Previews` subfolders, then selects it. Numbering uses the highest existing numeric folder prefix plus one, independently for each type. Topic whitespace becomes hyphens, preserving umlauts.
+2. Open **Current test** to choose an existing test, or **Create a new test**. Enter the topic and choose **LZK** or **Klausur**. The app creates the next numbered test folder and its `00_Misc`, `01_Scans`, `02_Korrigiert`, `03_Split` and `04_Previews` subfolders, then selects it. Use `00_Misc` for other files belonging to the test. Numbering uses the highest existing numeric folder prefix plus one, independently for each type. Topic whitespace becomes hyphens, preserving umlauts.
 3. Open **Import scans** and click **Choose PDF from Drive**. The picker starts in the last scan directory when remembering is enabled; you can browse to another directory. The selected PDF’s actual parent is remembered automatically.
 4. Check the subject and class code, and choose the test date (defaults to today in Europe/Berlin). The subject is preselected from the nearest course-path folder named **Physik** or **Informatik**; the dropdown stays editable, and a manual choice is retained for that course. The class code comes from the course folder name. Type and topic come from the current test. If the path contains no recognizable subject or cannot be read, choose the subject manually.
 5. Set **Document status** to **Original scan → 01_Scans** (the default) or **Corrected → 02_Korrigiert** for tests corrected on paper. Review the filename and destination, then click **Import scan**. A renamed copy is saved in the selected subfolder, creating it if necessary. Already-corrected imports appear directly in Slice exams. **Import another scan** resets the scan selection while retaining the current test and input directory.
@@ -114,6 +114,7 @@ For example, Informatik / LZK / 8a / Zahlen Konvertieren Dezimal Dual on 2026-10
 ├── Klausuren/
 └── LZKs/
     └── 01_Zahlen-Konvertieren-Dezimal-Dual/
+        ├── 00_Misc/
         ├── 01_Scans/
         │   └── 20261003_LZK-IF8a-Zahlen-Konvertieren-Dezimal-Dual.pdf
         ├── 02_Korrigiert/
