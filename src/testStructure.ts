@@ -4,7 +4,13 @@ import type { DriveItem } from './types';
 import { nextTestFolderName, topicSlug, type TestType } from './testNames';
 
 export const courseFolderNames = ['LZKs', 'Klausuren'] as const;
-export const testFolderNames = ['01_Scans', '02_Korrigiert', '03_Split', '04_Previews'] as const;
+export const testFolderNames = [
+  '00_Misc',
+  '01_Scans',
+  '02_Korrigiert',
+  '03_Split',
+  '04_Previews',
+] as const;
 export function uniqueFolder(items: DriveItem[], name: string): DriveItem | undefined {
   const matches = items.filter((item) => item.name === name);
   if (matches.length > 1 || matches.some((item) => item.mimeType !== folderMimeType)) {

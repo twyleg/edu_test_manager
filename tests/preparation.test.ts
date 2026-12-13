@@ -123,18 +123,23 @@ describe('test setup and scan import', () => {
     await setup(drive);
     expect(await missingCourseFolders(drive, course)).toEqual([]);
   });
-  it('creates the test and its subfolders independently of scan import', async () => {
-    const { api, drive, items, parents } = fakeDrive();
-    await setup(drive);
-    const test = await new TestCreationJob(course, 'LZK', input.topic).run(drive);
-    expect(test.name).toBe('LZKs / 01_Zahlen-Konvertieren-Dezimal-Dual');
-    expect(
-      [...items.values()]
-        .filter((item) => parents.get(item.id) === test.id)
-        .map((item) => item.name),
-    ).toEqual(['01_Scans', '02_Korrigiert', '03_Split', '04_Previews']);
-    expect(api.copyScan).not.toHaveBeenCalled();
-  });
+  it.each(['LZK', 'Klausur'] as const)(
+    'creates a %s and its subfolders independently of scan import',
+    async (type) => {
+      const { api, drive, items, parents } = fakeDrive();
+      await setup(drive);
+      const test = await new TestCreationJob(course, type, input.topic).run(drive);
+      expect(test.name).toBe(
+        `${type === 'LZK' ? 'LZKs' : 'Klausuren'} / 01_Zahlen-Konvertieren-Dezimal-Dual`,
+      );
+      expect(
+        [...items.values()]
+          .filter((item) => parents.get(item.id) === test.id)
+          .map((item) => item.name),
+      ).toEqual(['00_Misc', '01_Scans', '02_Korrigiert', '03_Split', '04_Previews']);
+      expect(api.copyScan).not.toHaveBeenCalled();
+    },
+  );
   it('numbers Klausuren independently and leaves existing folders alone', async () => {
     const { drive, items, parents } = fakeDrive();
     for (const item of [folder('lzk', 'LZKs'), folder('ka', 'Klausuren')]) {
