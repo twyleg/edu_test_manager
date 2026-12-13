@@ -6,6 +6,9 @@ test('Pages subpath serves fonts, workers, privacy, and the Picker relay', async
   page,
   request,
 }) => {
+  await page.route('**/edu_test_manager/versions.json', (route) =>
+    route.fulfill({ json: { versions: [{ label: 'Stable', basePath: '/edu_test_manager/' }] } }),
+  );
   await mockGoogleUi(page);
   const failed: string[] = [];
   const fonts: string[] = [];
@@ -20,6 +23,7 @@ test('Pages subpath serves fonts, workers, privacy, and the Picker relay', async
     }
   });
   await page.goto('./');
+  await page.getByRole('button', { name: 'Connect Google', exact: true }).click();
   await page.getByRole('tab', { name: 'Slice exams', exact: true }).click();
   await page.evaluate(() => document.fonts.ready);
   await expect(page.getByRole('tab', { name: 'Slice exams' })).toBeVisible();

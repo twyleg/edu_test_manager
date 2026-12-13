@@ -29,6 +29,9 @@ import { hasGoogleConfig } from './config';
 import { movePage } from './pageEdits';
 import { groupPages } from './grouping';
 import { renderApp, type AppState } from './view';
+import { mountVersions } from './versions';
+
+void mountVersions();
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const drive = new GoogleDrive();
