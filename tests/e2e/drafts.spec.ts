@@ -160,7 +160,7 @@ for (const source of ['none', 'local', 'drive', 'document']) {
     await page.locator('#draft-template-type').selectOption('Klausur');
     await page.locator('#draft-subject').fill('Deine {{Klasse}}-Arbeit, {{Vorname}}');
     await expect(page.locator('#draft-tags')).toHaveCount(0);
-    await expect(page.locator('#draft-labels')).toHaveValue('bulk-send, 8A');
+    await expect(page.locator('#draft-labels')).toHaveValue('bulk-send');
     if (!withExtras) {
       await page.locator('#draft-labels').fill('');
     }

@@ -130,7 +130,7 @@ function applyPaths(): void {
   syncSliceFolders();
   matching.setPaths(folders.split, paths.csv, folders.previews, paths.test);
   documentation.setPaths(paths.course, paths.test, matching.folder || folders.split, paths.csv);
-  drafts.setPaths(folders, paths.csv);
+  drafts.setPaths(folders, paths.csv, paths.course, paths.test);
   saveWorkflow(paths);
 }
 async function refreshPaths(): Promise<void> {
