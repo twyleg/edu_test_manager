@@ -147,27 +147,27 @@ export function collectResults(rows: DocumentationRow[], base: Results): Results
   return results;
 }
 
-/** A stable ID makes a new course file safe to retry after a lost creation response. */
+/** A stable ID makes a new test file safe to retry after a lost creation response. */
 export class ResultsStore {
   file?: DriveItem;
   private id?: string;
 
   constructor(
-    private course: DriveItem,
+    private test: DriveItem,
     private students: Student[] = [],
   ) {}
 
   async read(drive: GoogleDrive, signal?: AbortSignal): Promise<Results> {
-    const matches = (await drive.listFolderItems(this.course.id, undefined, signal)).filter(
+    const matches = (await drive.listFolderItems(this.test.id, undefined, signal)).filter(
       (item) => item.name === 'results.json',
     );
     if (matches.length > 1 || matches.some((item) => item.mimeType === folderMimeType)) {
       throw new Error(
-        'Resolve duplicate results.json files or a folder named results.json in the course directory.',
+        'Resolve duplicate results.json files or a folder named results.json in the test directory.',
       );
     }
     if (this.id && matches[0] && matches[0].id !== this.id) {
-      throw new Error('The course results.json file changed. Reload results before saving again.');
+      throw new Error('The test results.json file changed. Reload results before saving again.');
     }
     this.file = matches[0];
     if (this.file) {
@@ -183,7 +183,7 @@ export class ResultsStore {
   }
 
   async save(drive: GoogleDrive, changes: Results, replace = false): Promise<Results> {
-    await drive.verifyFolder(this.course);
+    await drive.verifyFolder(this.test);
     const current = await this.read(drive);
     const results: Results = replace
       ? normalizeResultKeys(changes, this.students)
@@ -193,7 +193,7 @@ export class ResultsStore {
     this.file = await drive.saveJsonFile(
       this.id,
       'results.json',
-      this.course.id,
+      this.test.id,
       prettyResults(results),
     );
 

@@ -45,9 +45,7 @@ async function setup(
       ? [
           folder('lzks', 'LZKs'),
           folder('ka', 'Klausuren'),
-          ...(resultId
-            ? [{ id: resultId, name: 'results.json', mimeType: 'application/json' }]
-            : []),
+          { id: 'old-course-results', name: 'results.json', mimeType: 'application/json' },
         ]
       : q.includes("'lzks'")
         ? [folder('test', '01_Test')]
@@ -56,6 +54,9 @@ async function setup(
               folder('corrected', '02_Korrigiert'),
               folder('split', '03_Split'),
               folder('previews', '04_Previews'),
+              ...(resultId
+                ? [{ id: resultId, name: 'results.json', mimeType: 'application/json' }]
+                : []),
             ]
           : q.includes("'split'")
             ? [
@@ -81,9 +82,13 @@ async function setup(
     if (id === 'generateIds') {
       return route.fulfill({ json: { ids: ['new-results'] } });
     }
-    if (id === 'course') {
+    if (id === 'course' || id === 'test') {
       return route.fulfill({
-        json: { ...folder('course', '8a'), parents: [], capabilities: { canAddChildren: true } },
+        json: {
+          ...folder(id, id === 'course' ? '8a' : '01_Test'),
+          parents: [],
+          capabilities: { canAddChildren: true },
+        },
       });
     }
     if (id === 'students') {
@@ -104,7 +109,7 @@ async function setup(
       return url.searchParams.get('alt') === 'media'
         ? route.fulfill({ body: saved!, contentType: 'application/json' })
         : route.fulfill({
-            json: { id, name: 'results.json', mimeType: 'application/json', parents: ['course'] },
+            json: { id, name: 'results.json', mimeType: 'application/json', parents: ['test'] },
           });
     }
     return route.fulfill({ status: 404, json: {} });
@@ -171,6 +176,8 @@ test('records points then marks with Enter, copies partial JSON and saves only a
     page.getByRole('img', { name: 'Top right corner of the exam front page' }),
   ).toBeVisible();
   await expect(page.locator('#doc-points')).toBeFocused();
+  await expect(page.locator('#doc-points')).toHaveValue('');
+  await expect(page.locator('#doc-points')).toHaveAttribute('autocomplete', 'off');
   await expect(page.locator('#doc-mark')).toHaveCount(0);
   await expect(page.locator('#doc-pass-points')).toHaveAttribute('aria-expanded', 'true');
   await page.locator('#doc-points').press('Enter');
@@ -193,6 +200,8 @@ test('records points then marks with Enter, copies partial JSON and saves only a
   await page.locator('#doc-points').fill('0');
   await page.locator('#doc-points').press('Enter');
   await expect(page.locator('#doc-mark')).toBeFocused();
+  await expect(page.locator('#doc-mark')).toHaveValue('');
+  await expect(page.locator('#doc-mark')).toHaveAttribute('autocomplete', 'off');
   await expect(page.locator('.documentation-review h3')).toHaveText('Müller, Anna');
   await expect(page.locator('#doc-points')).toHaveCount(0);
   await expect(page.locator('.documentation-other-value')).toContainText('17,5');
@@ -210,7 +219,7 @@ test('records points then marks with Enter, copies partial JSON and saves only a
   await page.locator('#doc-mark').fill('6');
   await page.locator('#doc-mark').press('Enter');
   await expect(page.locator('#doc-progress')).toContainText(
-    'Saved results.json in 8a. Points: 2/2 · Marks: 2/2',
+    'Saved results.json in LZKs / 01_Test. Points: 2/2 · Marks: 2/2',
   );
   expect(state.writes).toHaveLength(2);
   expect(JSON.parse(state.content()!)).toEqual({
@@ -251,7 +260,7 @@ test('retries a lost points-pass save without advancing or duplicating results.j
   await page.locator('#doc-points').press('Enter');
   await expect(page.locator('#doc-mark')).toBeFocused();
   expect(state.writes.map((write) => [write.method, write.id, write.parent])).toEqual([
-    ['POST', 'new-results', 'course'],
+    ['POST', 'new-results', 'test'],
     ['PATCH', 'new-results', undefined],
   ]);
 });
@@ -276,7 +285,7 @@ test('loads old names, resumes the marks pass, and migrates keys when saving', a
   });
 });
 
-test('reports malformed course JSON without replacing it', async ({ page }) => {
+test('reports malformed test JSON without replacing it', async ({ page }) => {
   const state = await setup(page, '{broken');
   await loadExams(page);
   await expect(page.getByRole('alert')).toContainText('results.json contains invalid JSON');
