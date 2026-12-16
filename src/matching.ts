@@ -24,6 +24,7 @@ export class MatchingTask {
   private included = new Set<string>();
   private filesOpen = false;
   private reviewOpen = false;
+  private remainingOpen = false;
   private completed = false;
   private busyStage: 'setup' | 'files' | 'review' | 'previews' = 'setup';
   private previewExport?: ExamPreviewExport;
@@ -104,6 +105,7 @@ export class MatchingTask {
     this.included.clear();
     this.completed = false;
     this.reviewOpen = false;
+    this.remainingOpen = false;
     this.filesOpen = false;
   }
 
@@ -499,6 +501,16 @@ export class MatchingTask {
         this.reviewOpen = !this.reviewOpen;
         this.refresh();
         break;
+      case 'match-remaining':
+        this.remainingOpen = !this.remainingOpen;
+        this.refresh();
+        break;
+      case 'match-show-remaining':
+        this.reviewOpen = false;
+        this.remainingOpen = true;
+        this.refresh();
+        document.getElementById('match-remaining')?.focus();
+        break;
       case 'match-previews':
         if (this.completed) {
           this.previewExportOpen = !this.previewExportOpen;
@@ -542,8 +554,16 @@ export class MatchingTask {
           openPagePreview(this.bytes, 1, id);
         }
         break;
-      default:
-        return false;
+      default: {
+        const match = /^match-unassigned-(\d+)$/.exec(id);
+        if (!match || this.busy) return false;
+        const index = Number(match[1]);
+        if (!this.exams[index] || this.recognized(this.exams[index])) return false;
+        this.remainingOpen = false;
+        this.reviewOpen = true;
+        void this.navigate(index);
+        break;
+      }
     }
     return true;
   }
@@ -553,6 +573,12 @@ export class MatchingTask {
     const exam = this.crop ? this.exams[this.index] : undefined;
     const student = this.selected();
     const done = this.exams.filter((exam) => this.recognized(exam)).length;
+    const unassigned = this.exams
+      .map((exam, index) => ({ exam, index }))
+      .filter(({ exam }) => !this.recognized(exam));
+    const remainingStudents = this.students.filter(
+      (student) => !this.exams.some((exam) => exam.name === student.filename),
+    );
     const savedPreviews = this.previewExport?.savedCount || 0;
     const output = this.previewExport?.folder || this.outputFolder;
     const directoryLocked = !ready || this.busy || this.hasIncompletePreviewExport;
@@ -592,7 +618,7 @@ export class MatchingTask {
         <div class="section-heading"><h2>Exam ${this.index + 1} of ${this.exams.length}</h2><span class="count-badge">${done} / ${this.exams.length} filenames matched</span></div>
         <p class="matching-filename">${html(exam.name)}</p>
         <div class="name-crop">${this.crop ? `<img src="${this.crop}" alt="Top right name area of the exam front page" />` : '<p>Load the page to see the handwritten name.</p>'}</div>
-        <div class="matching-navigation"><button id="match-prev" class="btn btn-outline-secondary" ${disable(this.busy || this.index === 0)}>Previous</button><button id="match-full" class="btn btn-outline-secondary" ${disable(this.busy || !this.bytes)}>View full front page</button><button id="match-next" class="btn btn-outline-secondary" ${disable(this.busy || this.index === this.exams.length - 1)}>Next / skip for now</button>${!this.crop ? `<button id="match-retry" class="btn btn-outline-secondary" ${disable(this.busy)}>Retry page</button>` : ''}</div>
+        <div class="matching-navigation"><button id="match-prev" class="btn btn-outline-secondary" ${disable(this.busy || this.index === 0)}>Previous</button><button id="match-full" class="btn btn-outline-secondary" ${disable(this.busy || !this.bytes)}>View full front page</button><button id="match-next" class="btn btn-outline-secondary" ${disable(this.busy || this.index === this.exams.length - 1)}>Next / skip for now</button><button id="match-show-remaining" class="btn btn-outline-secondary" ${disable(this.busy)}>Review remaining</button>${!this.crop ? `<button id="match-retry" class="btn btn-outline-secondary" ${disable(this.busy)}>Retry page</button>` : ''}</div>
         <label for="student-search" class="form-label fw-semibold">Student</label><input id="student-search" type="text" class="form-control" list="student-suggestions" autocomplete="off" placeholder="Type a first or last name…" value="${html(this.query)}" ${disable(this.busy || !this.crop)} aria-describedby="match-target match-keys" />
         <p id="match-keys" class="form-text">Tab completes a unique match. Once selected, Enter renames the PDF and advances.</p>
         <datalist id="student-suggestions">${this.students.map((student) => `<option value="${html(studentLabel(student))}"></option>`).join('')}</datalist>
@@ -601,8 +627,18 @@ export class MatchingTask {
             : ''
         }
       </div></section>
+      <section class="subtask workspace-panel">
+        <h2 class="subtask-heading"><button id="match-remaining" aria-expanded="${this.remainingOpen}" aria-controls="match-remaining-body" ${disable(this.busy || !this.exams.length)}><span class="step-number">4</span><span class="subtask-title">Review remaining<small>${this.exams.length ? `${unassigned.length} unassigned exams · ${remainingStudents.length} students without an exam` : 'Available after downloading the selected PDFs'}</small></span><span aria-hidden="true">${this.remainingOpen ? '⌃' : '⌄'}</span></button></h2>
+        <div id="match-remaining-body" class="subtask-body matching-remaining" ${this.remainingOpen ? '' : 'hidden'}>
+          <p>Compare the remaining students with the unassigned exams. Select an exam to review and rename it.</p>
+          <div class="matching-remaining-columns">
+            <div><h3>Unassigned exams (${unassigned.length})</h3>${unassigned.length ? `<ul>${unassigned.map(({ exam, index }) => `<li><button id="match-unassigned-${index}" class="btn btn-link">${html(exam.name)}</button></li>`).join('')}</ul>` : '<p>No unassigned exams.</p>'}</div>
+            <div><h3>Students without an exam (${remainingStudents.length})</h3>${remainingStudents.length ? `<ul>${remainingStudents.map((student) => `<li>${html(studentLabel(student))}</li>`).join('')}</ul>` : '<p>No students remaining.</p>'}</div>
+          </div>
+        </div>
+      </section>
       <section class="subtask workspace-panel ${this.busy && this.busyStage === 'previews' ? 'subtask-busy' : ''}">
-        <h2 class="subtask-heading"><button id="match-previews" aria-expanded="${this.previewExportOpen}" aria-controls="match-previews-body" ${disable(this.busy || !this.completed)}><span class="step-number">4</span><span class="subtask-title">Create exam previews<small>${this.completed ? `${savedPreviews} of ${this.exams.length} previews saved` : 'Available after all selected exams have student filenames'}</small></span><span aria-hidden="true">${this.previewExportOpen ? '⌃' : '⌄'}</span></button></h2>
+        <h2 class="subtask-heading"><button id="match-previews" aria-expanded="${this.previewExportOpen}" aria-controls="match-previews-body" ${disable(this.busy || !this.completed)}><span class="step-number">5</span><span class="subtask-title">Create exam previews<small>${this.completed ? `${savedPreviews} of ${this.exams.length} previews saved` : 'Available after all selected exams have student filenames'}</small></span><span aria-hidden="true">${this.previewExportOpen ? '⌃' : '⌄'}</span></button></h2>
         <div id="match-previews-body" class="subtask-body" ${this.previewExportOpen ? '' : 'hidden'}>
           <div class="selection-step"><div class="step-heading"><h3>Front-page previews</h3></div><p>Create one PDF per selected exam containing the full-width upper 20% of its first page. Previews keep the exam filenames for matching recipients in Prepare emails.</p>
             <div class="slice-folder-heading"><div><span class="form-label">Output directory · previews</span><strong>${output ? `<a href="https://drive.google.com/drive/folders/${encodeURIComponent(output.id)}" target="_blank" rel="noopener">${html(output.name)} ↗</a>` : '04_Previews (created if needed)'}</strong></div>${automatic ? '' : `<button id="match-output" class="btn btn-sm btn-outline-secondary" aria-label="Change output folder" ${disable(directoryLocked)}>Change</button>`}</div>

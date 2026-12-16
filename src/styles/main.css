@@ -2159,3 +2159,38 @@ body:has(.progress-island) {
 .version-selector select {
   max-width: 100%;
 }
+
+.matching-remaining {
+  padding: 22px 26px;
+}
+.matching-remaining > p {
+  color: var(--muted);
+}
+.matching-remaining-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.matching-remaining-columns h3 {
+  font-size: 15px;
+}
+.matching-remaining-columns ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.matching-remaining-columns li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.matching-remaining-columns .btn-link {
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .matching-remaining-columns {
+    grid-template-columns: 1fr;
+  }
+}
