@@ -5,6 +5,7 @@ import type { DriveItem } from './types';
 import { parseStudents, type Student } from './students';
 import { buildDraftMime, encodeDraft, type Attachment } from './email';
 import { planDrafts, prepareDraftRows, type DraftRow } from './draftPlan';
+import type { TestType } from './testNames';
 
 const html = (value: string) =>
   value.replace(
@@ -45,9 +46,47 @@ export class DraftTask {
   private students: Student[] = [];
   private rows: DraftRow[] = [];
   private account = '';
-  private subject = 'Deine Klassenarbeit';
-  private body =
-    'Hallo {{Vorname}},\n\nim Anhang findest du deine korrigierte Klassenarbeit.\n\nViele Grüße';
+  private templateType: TestType = 'Klausur';
+  private subject = '';
+  private body = '';
+  private labelsEdited = false;
+
+  private loadTemplate(): void {
+    const name = this.templateType === 'LZK' ? 'LZK' : 'Klausur';
+    let saved: { subject?: unknown; body?: unknown } = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(`edu-test-manager-template-${name}`) || '{}') || {};
+    } catch {
+      /* Storage may be unavailable or contain invalid data. */
+    }
+    this.subject = typeof saved.subject === 'string' ? saved.subject : `Deine ${name}`;
+    this.body =
+      typeof saved.body === 'string'
+        ? saved.body
+        : `Hallo {{Vorname}},\n\nim Anhang findest du deine korrigierte ${name}.\n\nBeste Grüße`;
+  }
+
+  private saveTemplate(): void {
+    try {
+      localStorage.setItem(
+        `edu-test-manager-template-${this.templateType}`,
+        JSON.stringify({ subject: this.subject, body: this.body }),
+      );
+    } catch {
+      /* The editor remains usable when storage is unavailable. */
+    }
+  }
+
+  changeTemplateType(value: string): void {
+    if (this.busy || this.started || (value !== 'LZK' && value !== 'Klausur')) {
+      return;
+    }
+    this.templateType = value;
+    this.loadTemplate();
+    this.prepared = false;
+    this.expanded.review = false;
+    this.refresh();
+  }
   private labels = 'bulk-send';
   private labelNames: string[] = [];
   private extraFiles: File[] = [];
@@ -69,6 +108,7 @@ export class DraftTask {
     private setBusy: (busy: boolean) => void,
   ) {
     this.gmail = new Gmail(google);
+    this.loadTemplate();
   }
 
   prefill(folder?: DriveItem, csv?: DriveItem): void {
@@ -88,6 +128,7 @@ export class DraftTask {
     this.extraFiles = [];
     this.labelNames = [];
     this.labels = 'bulk-send';
+    this.labelsEdited = false;
     this.csv = undefined;
     this.folder = undefined;
     this.students = [];
@@ -194,6 +235,20 @@ export class DraftTask {
       this.students = parseStudents(
         await this.google.downloadCsv(this.csv, this.controller!.signal),
       );
+      if (!this.labelsEdited) {
+        const classes = [
+          ...new Set(
+            this.students
+              .map((student) =>
+                Object.entries(student.fields || {})
+                  .find(([key]) => key.toLocaleLowerCase() === 'klasse')?.[1]
+                  ?.trim(),
+              )
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ];
+        this.labels = ['bulk-send', ...(classes.length === 1 ? classes : [])].join(', ');
+      }
       const files = await this.google.listFolderPdfs(this.folder.id, this.controller!.signal);
       if (!files.length) {
         throw new Error('This folder contains no PDFs.');
@@ -223,6 +278,10 @@ export class DraftTask {
     }
     if (id === 'draft-labels') {
       this.labels = value;
+      this.labelsEdited = true;
+    }
+    if (id === 'draft-subject' || id === 'draft-body') {
+      this.saveTemplate();
     }
     this.prepared = false;
     this.expanded.review = false;
@@ -570,8 +629,9 @@ export class DraftTask {
       </div></section>
       ${section('compose', 2, 'Choose files & write template', this.rows.length ? `${selected.length} of ${this.rows.length} PDFs selected` : 'Available after loading', this.rows.length > 0)}
         <div class="draft-editor"><p>Gmail account: <strong>${html(this.account)}</strong></p><div class="draft-file-list">${this.rows.map((row, index) => `<label class="matching-file-row"><input id="draft-file-${index}" data-draft-file="${index}" type="checkbox" ${row.included ? 'checked' : ''} ${disabled(locked || Boolean(row.issue))} /><span><strong>${html(row.file.name)}</strong><small>${html(row.issue || row.student!.email)}</small></span></label>`).join('')}</div>
+        <label for="draft-template-type" class="form-label">Test type</label><select id="draft-template-type" class="form-select" ${disabled(locked)}><option value="LZK" ${this.templateType === 'LZK' ? 'selected' : ''}>LZK</option><option value="Klausur" ${this.templateType === 'Klausur' ? 'selected' : ''}>Klausur</option></select><p class="form-text">Subject and message are saved on this device for each test type.</p>
         <label for="draft-subject" class="form-label">Subject template</label><input id="draft-subject" class="form-control" value="${html(this.subject)}" ${disabled(locked)} />
-        <label for="draft-labels" class="form-label">Gmail labels (comma-separated)</label><input id="draft-labels" class="form-control" placeholder="bulk-send, 8A, Informatik" value="${html(this.labels)}" ${disabled(locked)} /><p class="form-text">Applied to every draft. Missing labels are created. Use bulk-send to find these drafts in Batch send; Gmail may take time to display labels.</p>
+        <label for="draft-labels" class="form-label">Gmail labels (comma-separated)</label><input id="draft-labels" class="form-control" placeholder="bulk-send, 8A, Informatik" value="${html(this.labels)}" ${disabled(locked)} /><p class="form-text">Applied to every draft. A single class from the CSV is added by default. Missing labels are created. Use bulk-send to find these drafts in Batch send; Gmail may take time to display labels.</p>
         <label for="draft-body" class="form-label">Message template</label><textarea id="draft-body" class="form-control" rows="8" ${disabled(locked)}>${html(this.body)}</textarea><p class="form-text">Use CSV column names in double braces: {{Vorname}}, {{Nachname}}, {{Nr.}}, {{E-Mail-Adresse}}. Plain text only. Unknown placeholders are reported before creation.</p>
         <label for="draft-extra" class="form-label">Shared attachments for all students</label><input id="draft-extra" type="file" multiple class="form-control" ${disabled(locked)} /><button id="draft-extra-drive" class="btn btn-outline-primary" ${disabled(locked || !ready)}>Add attachments from Drive</button><p class="form-text">Add files from your computer or Google Drive. Google documents are attached as PDFs. Each draft includes its exam PDF and all shared files, up to 25 MB combined.</p>
         ${this.extraFiles.map((file, index) => `<p class="shared-attachment">${html(file.name)} · ${(file.size / 1048576).toFixed(2)} MB <button id="draft-extra-remove-${index}" class="btn btn-sm btn-outline-secondary" aria-label="Remove ${html(file.name)}" ${disabled(locked)}>Remove</button></p>`).join('')}

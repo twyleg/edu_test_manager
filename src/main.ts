@@ -1052,6 +1052,9 @@ app.addEventListener('change', (event) => {
     preparation.change(input.id, input.value);
     return;
   }
+  if (input.id === 'draft-template-type' && !state.busy) {
+    drafts.changeTemplateType(input.value);
+  }
   if (input.name === 'draft-mode' && input.checked && !state.busy) {
     drafts.changeMode(input.value);
     return;
