@@ -203,7 +203,7 @@ export class DocumentationTask {
       );
       const files = await this.drive.listFolderPdfs(this.folder.id, this.controller!.signal);
       const { rows, unmatched } = documentationRows(files, students);
-      const store = new ResultsStore(this.course, students);
+      const store = new ResultsStore(this.test, students);
       const base = await store.read(this.drive, this.controller!.signal);
       for (const row of rows) {
         Object.assign(row, base[resultKey(row.student)] || {});
@@ -414,7 +414,7 @@ export class DocumentationTask {
     if (this.busy || !this.store || !this.rows.length || !this.drive.workflowAccess) {
       return false;
     }
-    this.begin('Saving results.json in the course directory…', true, stage);
+    this.begin('Saving results.json in the test directory…', true, stage);
     try {
       const changes = this.replaceResults
         ? this.results()
@@ -429,7 +429,7 @@ export class DocumentationTask {
       this.jsonDraft = undefined;
       this.replaceResults = false;
       this.dirty = false;
-      this.message = `Saved results.json in ${this.course!.name}. ${this.progressText()}`;
+      this.message = `Saved results.json in ${this.test!.name}. ${this.progressText()}`;
     } catch (error) {
       this.failure(error);
     } finally {
@@ -666,7 +666,7 @@ export class DocumentationTask {
       ? `<div class="documentation-review">            <div class="section-heading"><h3>${html(row.student.lastName)}, ${html(row.student.firstName)}</h3><span class="count-badge">Exam ${this.index + 1} of ${this.rows.length}</span></div>
             <p class="matching-filename">${html(row.file.name)}</p>
 ${this.renderCrop()}
-            <div class="documentation-fields"><div><label for="doc-${this.field}" class="form-label">${this.field === 'points' ? 'Points' : 'Mark'}</label><input id="doc-${this.field}" type="text" ${this.field === 'points' ? 'inputmode="decimal"' : ''} class="form-control" value="${html(row[this.field])}" placeholder="${this.field === 'points' ? 'e.g. 17,5' : 'e.g. 2+'}" ${disabled(this.busy || Boolean(validation))} /></div><div class="documentation-other-value"><span class="form-label">${this.field === 'points' ? 'Mark' : 'Points'}</span><strong>${html((this.field === 'points' ? row.mark : row.points) || 'Not entered yet')}</strong></div></div>
+            <div class="documentation-fields"><div><label for="doc-${this.field}" class="form-label">${this.field === 'points' ? 'Points' : 'Mark'}</label><input id="doc-${this.field}" type="text" autocomplete="off" ${this.field === 'points' ? 'inputmode="decimal"' : ''} class="form-control" value="${html(row[this.field])}" placeholder="${this.field === 'points' ? 'e.g. 17,5' : 'e.g. 2+'}" ${disabled(this.busy || Boolean(validation))} /></div><div class="documentation-other-value"><span class="form-label">${this.field === 'points' ? 'Mark' : 'Points'}</span><strong>${html((this.field === 'points' ? row.mark : row.points) || 'Not entered yet')}</strong></div></div>
             <p class="form-text">Press Enter to confirm and continue. Results are saved at the end of each pass; you can also save below at any time.</p>
             <div class="documentation-navigation"><button id="doc-prev" class="btn btn-outline-secondary" ${disabled(this.busy || this.index === 0)}>Previous</button><button id="doc-full" class="btn btn-outline-secondary" ${disabled(this.busy || !this.bytes)}>View full front page</button>${!this.crop ? `<button id="doc-retry" class="btn btn-outline-secondary" ${disabled(this.busy)}>Retry preview</button>` : ''}<button id="doc-next" class="btn btn-outline-secondary" ${disabled(this.busy || this.index === this.rows.length - 1)}>Next</button><button id="doc-save-next" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || Boolean(this.highlightDraft) || !row[this.field].trim())}>${this.index === this.rows.length - 1 ? (this.field === 'points' ? 'Save points & start marks' : 'Save marks') : 'Confirm & next'}</button></div>
 </div>`
@@ -674,7 +674,7 @@ ${this.renderCrop()}
     const results = row
       ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries()))}>Save results.json</button></div></div>`
       : '';
-    const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.course?.name || 'Choose a course directory')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
+    const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">
       <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Review the exams in two subtasks: first record every student’s points, then their marks.</p></div></div>
       <div role="alert" class="alert alert-danger" ${this.error ? '' : 'hidden'}>${html(this.error)}</div>
