@@ -556,9 +556,13 @@ export class MatchingTask {
         break;
       default: {
         const match = /^match-unassigned-(\d+)$/.exec(id);
-        if (!match || this.busy) return false;
+        if (!match || this.busy) {
+          return false;
+        }
         const index = Number(match[1]);
-        if (!this.exams[index] || this.recognized(this.exams[index])) return false;
+        if (!this.exams[index] || this.recognized(this.exams[index])) {
+          return false;
+        }
         this.remainingOpen = false;
         this.reviewOpen = true;
         void this.navigate(index);
