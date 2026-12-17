@@ -2203,12 +2203,15 @@ body:has(.progress-island) {
   touch-action: none;
   cursor: crosshair;
 }
-.signature-area polyline {
-  fill: none;
-  stroke: #141f2e;
+.signature-area rect {
+  fill: rgba(32, 111, 183, 0.1);
+  stroke: #206fb7;
   stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  cursor: pointer;
+}
+.signature-area rect.selected {
+  fill: rgba(32, 111, 183, 0.22);
+  stroke-width: 5;
 }
 .signature-controls {
   flex-wrap: wrap;

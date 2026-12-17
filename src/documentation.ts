@@ -1,4 +1,9 @@
-import { signPdf, type InkPoint, type InkStroke } from './signature';
+import {
+  signPdf,
+  signatureAnnotations,
+  type InkPoint,
+  type SignatureAnnotation,
+} from './signature';
 import type { GoogleDrive } from './googleDrive';
 import type { DriveItem } from './types';
 import { parseStudents } from './students';
@@ -43,10 +48,12 @@ export class DocumentationTask {
   private saving = false;
   private dirty = false;
   private expanded = { setup: true, points: false, mark: false, results: false, signature: false };
-  private strokes: InkStroke[] = [];
+  private annotations: SignatureAnnotation[] = [];
+  private selectedAnnotations = new Set<number>();
+  private sourceBytes?: Uint8Array;
+  private signaturePreviewVersion = 0;
   private offsets: InkPoint[] = [];
   private signed = new Set<string>();
-  private drawing = false;
   private indices = { points: 0, mark: 0 };
   private busyStage: 'setup' | 'points' | 'mark' | 'results' | 'signature' = 'setup';
   private highlights = new ExamHighlights();
@@ -65,7 +72,9 @@ export class DocumentationTask {
   ) {}
 
   get hasUnsavedChanges(): boolean {
-    return this.dirty || (this.strokes.length > 0 && this.signed.size < this.rows.length);
+    return (
+      this.dirty || (this.selectedAnnotations.size > 0 && this.signed.size < this.rows.length - 1)
+    );
   }
 
   setPaths(course?: DriveItem, test?: DriveItem, folder?: DriveItem, csv?: DriveItem): void {
@@ -113,7 +122,9 @@ export class DocumentationTask {
     this.field = 'points';
     this.dirty = false;
     this.expanded = { setup: true, points: false, mark: false, results: false, signature: false };
-    this.strokes = [];
+    this.annotations = [];
+    this.selectedAnnotations.clear();
+    this.sourceBytes = undefined;
     this.offsets = [];
     this.signed.clear();
     this.highlightStart = undefined;
@@ -172,6 +183,10 @@ export class DocumentationTask {
     this.controller!.signal.throwIfAborted();
     this.crop = URL.createObjectURL(corner);
     this.bytes = bytes;
+    if (this.expanded.signature && this.index === 0 && !this.sourceBytes) {
+      this.sourceBytes = bytes;
+      this.annotations = await signatureAnnotations(bytes);
+    }
     this.message = this.expanded.signature
       ? `Exam ${this.index + 1} of ${this.rows.length}. Review the date and signature placement.`
       : `Exam ${this.index + 1} of ${this.rows.length}. Record the ${this.field === 'points' ? 'points' : 'mark'} shown in the top-right corner.`;
@@ -246,7 +261,9 @@ export class DocumentationTask {
         results: false,
         signature: false,
       };
-      this.strokes = [];
+      this.annotations = [];
+      this.selectedAnnotations.clear();
+      this.sourceBytes = undefined;
       this.offsets = rows.map(() => ({ x: 0, y: 0 }));
       this.signed.clear();
       this.highlightStart = undefined;
@@ -494,16 +511,6 @@ export class DocumentationTask {
       case 'signature-next':
         void this.navigate(this.index + 1);
         break;
-      case 'signature-undo':
-        this.strokes.pop();
-        this.refresh();
-        break;
-      case 'signature-clear':
-        this.strokes = [];
-        this.signed.clear();
-        this.paintSignature();
-        this.refresh();
-        break;
       case 'signature-left':
       case 'signature-right':
       case 'signature-up':
@@ -620,56 +627,68 @@ export class DocumentationTask {
     if (!svg) {
       return;
     }
-    if (this.signed.has(this.rows[this.index]?.file.id)) {
-      svg.innerHTML = '';
-      return;
+    const offset = this.index === 0 ? { x: 0, y: 0 } : this.offsets[this.index];
+    if (
+      this.index !== 0 &&
+      this.sourceBytes &&
+      this.bytes &&
+      this.selectedAnnotations.size &&
+      !this.signed.has(this.rows[this.index].file.id)
+    ) {
+      const version = ++this.signaturePreviewVersion;
+      const img = document.querySelector<HTMLImageElement>('.signature-area img');
+      void signPdf(this.sourceBytes, this.bytes, [...this.selectedAnnotations], offset)
+        .then(async (bytes) =>
+          (await import('./pdf')).renderNameCropBlob(bytes, new AbortController().signal),
+        )
+        .then((blob) => {
+          if (version !== this.signaturePreviewVersion || !img?.isConnected) {
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          img.onload = () => URL.revokeObjectURL(url);
+          img.src = url;
+        })
+        .catch((error: unknown) => {
+          if (version === this.signaturePreviewVersion) {
+            this.error = error instanceof Error ? error.message : String(error);
+          }
+        });
     }
-    const offset = this.offsets[this.index] || { x: 0, y: 0 };
-    svg.innerHTML = this.strokes
+    svg.innerHTML = this.annotations
+      .filter((item) => this.index === 0 || this.selectedAnnotations.has(item.index))
       .map(
-        (stroke) =>
-          `<polyline points="${stroke.map((p) => `${(p.x + offset.x) * 1000},${(p.y + offset.y) * 500}`).join(' ')}" />`,
+        (item) =>
+          `<rect data-annotation="${item.index}" x="${(item.x + offset.x) * 1000}" y="${(item.y + offset.y) * 500}" width="${item.width * 1000}" height="${item.height * 500}" class="${this.selectedAnnotations.has(item.index) ? 'selected' : ''}" />`,
       )
       .join('');
   }
 
   signaturePointer(event: PointerEvent): void {
-    const svg = (event.target as Element).closest<SVGSVGElement>('#signature-ink');
-    if (!svg || this.busy || this.index !== 0 || this.signed.size || !event.isPrimary) {
+    if (event.type !== 'pointerdown' || this.index !== 0 || this.busy || this.signed.size) {
       return;
     }
-    const rect = svg.getBoundingClientRect();
-    const offset = this.offsets[0];
-    const point = {
-      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) - offset.x,
-      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) - offset.y,
-    };
-    if (event.type === 'pointerdown' && event.button === 0) {
-      event.preventDefault();
-      this.drawing = true;
-      svg.setPointerCapture(event.pointerId);
-      this.strokes.push([point]);
-    } else if (this.drawing && event.type === 'pointermove') {
-      this.strokes[this.strokes.length - 1].push(point);
-    } else if (this.drawing && (event.type === 'pointerup' || event.type === 'pointercancel')) {
-      this.drawing = false;
-      if (event.type === 'pointerup') {
-        this.strokes[this.strokes.length - 1].push(point);
-      }
-      this.refresh();
+    const rect = (event.target as Element).closest<SVGElement>('[data-annotation]');
+    if (!rect) {
       return;
     }
-    this.paintSignature();
+    const index = Number(rect.dataset.annotation);
+    if (this.selectedAnnotations.has(index)) {
+      this.selectedAnnotations.delete(index);
+    } else {
+      this.selectedAnnotations.add(index);
+    }
+    this.refresh();
   }
 
   private async saveSignatures(): Promise<void> {
-    if (this.busy || !this.strokes.length || !this.drive.workflowAccess) {
+    if (this.busy || !this.selectedAnnotations.size || !this.drive.workflowAccess) {
       return;
     }
     this.begin('Saving signed exams…', true, 'signature');
     try {
       for (const [index, row] of this.rows.entries()) {
-        if (this.signed.has(row.file.id)) {
+        if (index === 0 || this.signed.has(row.file.id)) {
           continue;
         }
         this.message = `Saving exam ${index + 1} of ${this.rows.length}: ${row.file.name}…`;
@@ -677,7 +696,12 @@ export class DocumentationTask {
         const { bytes } = await this.cache.get(row.file, this.controller!.signal);
         await this.drive.updatePdf(
           row.file.id,
-          await signPdf(bytes, this.strokes, this.offsets[index]),
+          await signPdf(
+            this.sourceBytes!,
+            bytes,
+            [...this.selectedAnnotations],
+            this.offsets[index],
+          ),
         );
         this.signed.add(row.file.id);
         this.cache.invalidate(row.file.id);
@@ -698,7 +722,7 @@ export class DocumentationTask {
       return '';
     }
     queueMicrotask(() => this.paintSignature());
-    return `<div class="documentation-review"><div class="section-heading"><h3>${html(row.student.lastName)}, ${html(row.student.firstName)}</h3><span class="count-badge">Exam ${this.index + 1} of ${this.rows.length}</span></div><p class="matching-filename">${html(row.file.name)}</p><p class="form-text">${this.index === 0 && !this.signed.size ? 'Write the date and signature on the first exam. Use a finger, Apple Pencil or mouse.' : 'Review the placement and use the arrows to adjust it for this exam.'}</p><div class="name-crop documentation-crop"><div class="documentation-crop-image signature-area">${this.crop ? `<img src="${this.crop}" alt="Top right corner of the exam front page" draggable="false" /><svg id="signature-ink" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-label="Signature drawing area"></svg>` : '<p>Loading exam preview…</p>'}</div></div><div class="documentation-navigation signature-controls"><button id="signature-prev" class="btn btn-outline-secondary" ${this.busy || this.index === 0 ? 'disabled' : ''}>Previous</button><button id="signature-next" class="btn btn-outline-secondary" ${this.busy || this.index === this.rows.length - 1 ? 'disabled' : ''}>Next</button><span>Move:</span>${[
+    return `<div class="documentation-review"><div class="section-heading"><h3>${html(row.student.lastName)}, ${html(row.student.firstName)}</h3><span class="count-badge">Exam ${this.index + 1} of ${this.rows.length}</span></div><p class="matching-filename">${html(row.file.name)}</p><p class="form-text">${this.index === 0 && !this.signed.size ? 'Select the date and signature annotations on the first exam. Tap each outlined annotation to select it.' : 'Review the selected annotation outlines and use the arrows to adjust their placement for this exam.'}</p>${this.index === 0 && !this.annotations.length && this.crop ? '<p class="form-text">No selectable PDF annotations with an appearance were found in this corner. Check that GoodNotes exported the date and signature as annotations.</p>' : ''}<div class="name-crop documentation-crop"><div class="documentation-crop-image signature-area">${this.crop ? `<img src="${this.crop}" alt="Top right corner of the exam front page" draggable="false" /><svg id="signature-ink" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-label="Signature annotations"></svg>` : '<p>Loading exam preview…</p>'}</div></div><div class="documentation-navigation signature-controls"><button id="signature-prev" class="btn btn-outline-secondary" ${this.busy || this.index === 0 ? 'disabled' : ''}>Previous</button><button id="signature-next" class="btn btn-outline-secondary" ${this.busy || this.index === this.rows.length - 1 ? 'disabled' : ''}>Next</button><span>Move:</span>${[
       ['left', '←'],
       ['up', '↑'],
       ['down', '↓'],
@@ -706,11 +730,11 @@ export class DocumentationTask {
     ]
       .map(
         ([dir, label]) =>
-          `<button id="signature-${dir}" aria-label="Move signature ${dir}" class="btn btn-outline-secondary" ${this.busy || !this.strokes.length || this.signed.has(row.file.id) ? 'disabled' : ''}>${label}</button>`,
+          `<button id="signature-${dir}" aria-label="Move signature ${dir}" class="btn btn-outline-secondary" ${this.busy || this.index === 0 || !this.selectedAnnotations.size || this.signed.has(row.file.id) ? 'disabled' : ''}>${label}</button>`,
       )
       .join(
         '',
-      )}<button id="signature-undo" class="btn btn-outline-secondary" ${this.busy || !this.strokes.length || this.signed.size ? 'disabled' : ''}>Undo stroke</button><button id="signature-clear" class="btn btn-outline-secondary" ${this.busy || !this.strokes.length || this.signed.size ? 'disabled' : ''}>Clear ink</button><button id="signature-save" class="btn btn-primary" ${this.busy || !this.strokes.length || this.signed.size === this.rows.length ? 'disabled' : ''}>${this.signed.size ? 'Save remaining exams' : 'Save signatures'}</button></div><p class="form-text">Saving updates the original exam PDFs. ${this.signed.size ? `${this.signed.size} of ${this.rows.length} saved.` : 'Review each placement before saving.'}</p></div>`;
+      )}<button id="signature-save" class="btn btn-primary" ${this.busy || !this.selectedAnnotations.size || this.signed.size === this.rows.length - 1 ? 'disabled' : ''}>${this.signed.size ? 'Save remaining exams' : 'Save signatures'}</button></div><p class="form-text">The first exam is the source and is not changed. Saving updates the other exam PDFs. ${this.signed.size ? `${this.signed.size} of ${this.rows.length - 1} copies saved.` : 'Review each placement before saving.'}</p></div>`;
   }
 
   private renderCrop(): string {
@@ -849,7 +873,7 @@ ${this.renderCrop()}
       <div role="alert" class="alert alert-danger" ${this.error ? '' : 'hidden'}>${html(this.error)}</div>
       ${subtask('setup', 'doc-setup', 1, 'Load exams & results', `${this.folder?.name || 'Choose a current test'} · ${this.csv?.name || 'Choose a student list'}`, true, setup)}
       ${this.unmatched.length ? `<div class="alert alert-warning documentation-warning">${this.unmatched.length} PDF${this.unmatched.length === 1 ? '' : 's'} could not be matched to the student list: ${html(this.unmatched.map((file) => file.name).join(', '))}. Return to Match students to rename them.</div>` : ''}
-      ${subtask('signature', 'doc-signature', 2, 'Add signature', row ? (this.signed.size ? `${this.signed.size} of ${this.rows.length} exams saved` : 'Optional · open points or marks to skip') : 'Available after loading exams', Boolean(row), this.expanded.signature ? this.renderSignature() : '')}
+      ${subtask('signature', 'doc-signature', 2, 'Add signature', row ? (this.signed.size ? `${this.signed.size} of ${this.rows.length - 1} copies saved` : 'Optional · open points or marks to skip') : 'Available after loading exams', Boolean(row), this.expanded.signature ? this.renderSignature() : '')}
       ${subtask('points', 'doc-pass-points', 3, 'Record points', row ? `${this.fieldCount('points')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'points' ? review : '')}
       ${subtask('mark', 'doc-pass-mark', 4, 'Record marks', row ? `${this.fieldCount('mark')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'mark' ? review : '')}
       ${subtask('results', 'doc-results', 5, 'Review & save results.json', row ? this.progressText() : 'Available after loading exams', Boolean(row), results)}
