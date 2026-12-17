@@ -32,3 +32,26 @@ it('uses the selected course and test category and retains manual edits on refre
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('derives labels and default subjects from the course subject without overwriting edits', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+  vi.stubGlobal('document', { getElementById: () => null });
+  const task = new DraftTask(
+    {} as GoogleDrive,
+    () => {},
+    () => {},
+  );
+  const course = { id: 'course', name: '11abc', mimeType: 'folder' };
+  const test = { id: 'test', name: 'Klausuren / 01_Test', mimeType: 'folder' };
+  task.setPaths({}, undefined, course, test);
+  task.setDerivedSubject('course', 'Informatik');
+  expect(task.render(true)).toContain('value="bulk-send, if11abc"');
+  expect(task.render(true)).toContain('value="Klausur Informatik"');
+  task.changeTemplateType('LZK');
+  expect(task.render(true)).toContain('value="LZK Informatik"');
+  task.input('draft-labels', 'custom');
+  task.input('draft-subject', 'Custom');
+  task.setDerivedSubject('course', 'Physik');
+  expect(task.render(true)).toContain('value="custom"');
+  expect(task.render(true)).toContain('value="Custom"');
+});

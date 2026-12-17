@@ -145,7 +145,8 @@ async function refreshPaths(): Promise<void> {
     if (!courseSubjects.has(course.id)) {
       courseSubjects.set(course.id, deriveCourseSubject(drive, course));
     }
-    preparation.setDerivedSubject(course.id, await courseSubjects.get(course.id));
+    const subject = await courseSubjects.get(course.id);
+    preparation.setDerivedSubject(course.id, subject);
     if (checkedCourse !== paths.course.id) {
       await confirmCourseSetup(drive, paths.course);
       checkedCourse = paths.course.id;
@@ -156,6 +157,7 @@ async function refreshPaths(): Promise<void> {
     syncSliceFolders();
     correctedPdfs = state.inputFolder ? await drive.listFolderPdfs(state.inputFolder.id) : [];
     applyPaths();
+    drafts.setDerivedSubject(course.id, subject);
   } catch (error) {
     state.error = errorMessage(error);
   } finally {

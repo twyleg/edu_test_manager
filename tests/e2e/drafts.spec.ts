@@ -144,11 +144,11 @@ for (const source of ['none', 'local', 'drive', 'document']) {
     await expect(page.locator('#draft-file-2')).toBeDisabled();
     await expect(page.locator('#draft-body')).toContainText('Beste Grüße');
     await page.locator('#draft-template-type').selectOption('LZK');
-    await expect(page.locator('#draft-subject')).toHaveValue('Deine LZK');
+    await expect(page.locator('#draft-subject')).toHaveValue('LZK');
     await page.locator('#draft-subject').fill('Meine LZK');
     await page.locator('#draft-body').fill('LZK-Nachricht');
     await page.locator('#draft-template-type').selectOption('Klausur');
-    await expect(page.locator('#draft-subject')).toHaveValue('Deine Klausur');
+    await expect(page.locator('#draft-subject')).toHaveValue('Klausur');
     await page.locator('#draft-template-type').selectOption('LZK');
     await expect(page.locator('#draft-subject')).toHaveValue('Meine LZK');
     await expect(page.locator('#draft-body')).toHaveValue('LZK-Nachricht');

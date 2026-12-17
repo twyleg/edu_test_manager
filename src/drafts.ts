@@ -5,7 +5,7 @@ import type { DriveItem } from './types';
 import { parseStudents, type Student } from './students';
 import { buildDraftMime, encodeDraft, type Attachment } from './email';
 import { planDrafts, prepareDraftRows, type DraftRow } from './draftPlan';
-import type { TestType } from './testNames';
+import type { Subject, TestType } from './testNames';
 
 const html = (value: string) =>
   value.replace(
@@ -19,6 +19,9 @@ export class DraftTask {
   private mode: 'preview' | 'final' = 'final';
   private course?: DriveItem;
   private test?: DriveItem;
+  private courseSubject?: Subject;
+  private subjectIsDefault = true;
+  private labelsEdited = false;
 
   setPaths(
     folders: { split?: DriveItem; previews?: DriveItem },
@@ -41,14 +44,41 @@ export class DraftTask {
     if (this.hasIncompleteBatch) {
       return;
     }
+    const courseSubject = this.course?.id === course?.id ? this.courseSubject : undefined;
     this.reset();
+    this.courseSubject = courseSubject;
     this.course = course;
     this.test = test;
-    this.labels = ['bulk-send', ...(course?.name.trim() ? [course.name.trim()] : [])].join(', ');
+    this.updateDefaultLabels();
     this.templateType = test?.name.startsWith('LZKs / ') ? 'LZK' : 'Klausur';
     this.loadTemplate();
     this.folder = folder;
     this.csv = csv;
+  }
+
+  setDerivedSubject(courseId: string, subject?: Subject): void {
+    if (this.course?.id !== courseId || this.hasIncompleteBatch) {
+      return;
+    }
+    this.courseSubject = subject;
+    if (!this.labelsEdited) {
+      this.updateDefaultLabels();
+    }
+    if (this.subjectIsDefault) {
+      this.subject = this.defaultSubject();
+    }
+  }
+
+  private updateDefaultLabels(): void {
+    const name = this.course?.name.trim() || '';
+    const prefix =
+      this.courseSubject === 'Physik' ? 'ph' : this.courseSubject === 'Informatik' ? 'if' : '';
+    const label = prefix && !name.toLowerCase().startsWith(prefix) ? prefix + name : name;
+    this.labels = ['bulk-send', ...(label ? [label] : [])].join(', ');
+  }
+
+  private defaultSubject(): string {
+    return [this.templateType, this.courseSubject].filter(Boolean).join(' ');
   }
 
   changeMode(mode: string): void {
@@ -77,7 +107,8 @@ export class DraftTask {
     } catch {
       /* Storage may be unavailable or contain invalid data. */
     }
-    this.subject = typeof saved.subject === 'string' ? saved.subject : `Deine ${name}`;
+    this.subjectIsDefault = typeof saved.subject !== 'string';
+    this.subject = this.subjectIsDefault ? this.defaultSubject() : (saved.subject as string);
     this.body =
       typeof saved.body === 'string'
         ? saved.body
@@ -147,6 +178,8 @@ export class DraftTask {
     this.labelNames = [];
     this.labels = 'bulk-send';
     this.course = undefined;
+    this.courseSubject = undefined;
+    this.labelsEdited = false;
     this.test = undefined;
     this.csv = undefined;
     this.folder = undefined;
@@ -276,12 +309,14 @@ export class DraftTask {
       return;
     }
     if (id === 'draft-subject') {
+      this.subjectIsDefault = false;
       this.subject = value;
     }
     if (id === 'draft-body') {
       this.body = value;
     }
     if (id === 'draft-labels') {
+      this.labelsEdited = true;
       this.labels = value;
     }
     if (id === 'draft-subject' || id === 'draft-body') {
