@@ -172,7 +172,9 @@ export class DocumentationTask {
     this.controller!.signal.throwIfAborted();
     this.crop = URL.createObjectURL(corner);
     this.bytes = bytes;
-    this.message = `Exam ${this.index + 1} of ${this.rows.length}. Record the ${this.field === 'points' ? 'points' : 'mark'} shown in the top-right corner.`;
+    this.message = this.expanded.signature
+      ? `Exam ${this.index + 1} of ${this.rows.length}. Review the date and signature placement.`
+      : `Exam ${this.index + 1} of ${this.rows.length}. Record the ${this.field === 'points' ? 'points' : 'mark'} shown in the top-right corner.`;
     this.prefetchNext();
   }
 
@@ -263,7 +265,9 @@ export class DocumentationTask {
       return;
     }
     this.index = index;
-    this.indices[this.field] = index;
+    if (!this.expanded.signature) {
+      this.indices[this.field] = index;
+    }
     this.highlightStart = undefined;
     this.highlightDraft = undefined;
     this.begin(`Loading exam ${index + 1} of ${this.rows.length}…`);
@@ -546,9 +550,10 @@ export class DocumentationTask {
       case 'doc-pass-points':
       case 'doc-pass-mark':
         if (!this.busy && this.rows.length) {
+          const wasSigning = this.expanded.signature;
           this.expanded.signature = false;
           const field = id === 'doc-pass-points' ? 'points' : 'mark';
-          if (this.field === field) {
+          if (this.field === field && !wasSigning) {
             this.expanded[field] = !this.expanded[field];
             this.highlightStart = undefined;
             this.highlightDraft = undefined;
@@ -840,14 +845,14 @@ ${this.renderCrop()}
       : '';
     const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">
-      <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Record points and marks, then add a date and signature to the exams.</p></div></div>
+      <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Add a date and signature to the exams, then record points and marks.</p></div></div>
       <div role="alert" class="alert alert-danger" ${this.error ? '' : 'hidden'}>${html(this.error)}</div>
       ${subtask('setup', 'doc-setup', 1, 'Load exams & results', `${this.folder?.name || 'Choose a current test'} · ${this.csv?.name || 'Choose a student list'}`, true, setup)}
       ${this.unmatched.length ? `<div class="alert alert-warning documentation-warning">${this.unmatched.length} PDF${this.unmatched.length === 1 ? '' : 's'} could not be matched to the student list: ${html(this.unmatched.map((file) => file.name).join(', '))}. Return to Match students to rename them.</div>` : ''}
-      ${subtask('points', 'doc-pass-points', 2, 'Record points', row ? `${this.fieldCount('points')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'points' ? review : '')}
-      ${subtask('mark', 'doc-pass-mark', 3, 'Record marks', row ? `${this.fieldCount('mark')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'mark' ? review : '')}
-      ${subtask('results', 'doc-results', 4, 'Review & save results.json', row ? this.progressText() : 'Available after loading exams', Boolean(row), results)}
-      ${subtask('signature', 'doc-signature', 5, 'Add signature', row ? `${this.signed.size} of ${this.rows.length} exams saved` : 'Available after loading exams', Boolean(row), this.expanded.signature ? this.renderSignature() : '')}
+      ${subtask('signature', 'doc-signature', 2, 'Add signature', row ? (this.signed.size ? `${this.signed.size} of ${this.rows.length} exams saved` : 'Optional · open points or marks to skip') : 'Available after loading exams', Boolean(row), this.expanded.signature ? this.renderSignature() : '')}
+      ${subtask('points', 'doc-pass-points', 3, 'Record points', row ? `${this.fieldCount('points')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'points' ? review : '')}
+      ${subtask('mark', 'doc-pass-mark', 4, 'Record marks', row ? `${this.fieldCount('mark')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'mark' ? review : '')}
+      ${subtask('results', 'doc-results', 5, 'Review & save results.json', row ? this.progressText() : 'Available after loading exams', Boolean(row), results)}
       <div id="doc-progress" class="progress-area ${this.busy ? 'progress-active' : ''}" ${this.message ? '' : 'hidden'}><div class="progress-caption"><span role="status" aria-live="polite">${html(this.message)}</span>${this.busy && !this.saving ? '<button id="doc-cancel" class="btn btn-sm btn-outline-secondary">Cancel loading</button>' : ''}</div></div>
     </section>`;
   }

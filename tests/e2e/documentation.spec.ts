@@ -557,9 +557,17 @@ test('points and grade highlights use reusable course areas without downloading 
 test('draws and adjusts a batch signature before saving', async ({ page }) => {
   const state = await setup(page);
   await loadExams(page);
+  await expect(page.locator('#panel-documentation .subtask-heading button')).toHaveText([
+    /Load exams & results/,
+    /Add signature/,
+    /Record points/,
+    /Record marks/,
+    /Review & save results.json/,
+  ]);
   await page.locator('#doc-signature').click();
   const ink = page.locator('#signature-ink');
   await expect(ink).toBeVisible();
+  await ink.scrollIntoViewIfNeeded();
   const box = (await ink.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65);
   await page.mouse.down();
@@ -575,4 +583,6 @@ test('draws and adjusts a batch signature before saving', async ({ page }) => {
   await page.locator('#signature-save').click();
   await expect(page.locator('#doc-progress')).toContainText('Saved signatures on 2 exams');
   expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(2);
+  await page.locator('#doc-pass-points').click();
+  await expect(page.locator('#doc-points')).toBeVisible();
 });
