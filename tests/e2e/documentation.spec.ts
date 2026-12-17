@@ -553,3 +553,26 @@ test('points and grade highlights use reusable course areas without downloading 
   await expect(page.locator('#doc-points')).toBeEnabled();
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
 });
+
+test('draws and adjusts a batch signature before saving', async ({ page }) => {
+  const state = await setup(page);
+  await loadExams(page);
+  await page.locator('#doc-signature').click();
+  const ink = page.locator('#signature-ink');
+  await expect(ink).toBeVisible();
+  const box = (await ink.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.75, { steps: 5 });
+  await page.mouse.up();
+  await expect(ink.locator('polyline')).toHaveCount(1);
+  await page.locator('#signature-next').click();
+  await expect(page.locator('#signature-ink polyline')).toHaveCount(1);
+  const before = await page.locator('#signature-ink polyline').getAttribute('points');
+  await page.locator('#signature-right').click();
+  await expect(page.locator('#signature-ink polyline')).not.toHaveAttribute('points', before!);
+  await page.screenshot({ path: '/tmp/signature-review.png' });
+  await page.locator('#signature-save').click();
+  await expect(page.locator('#doc-progress')).toContainText('Saved signatures on 2 exams');
+  expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(2);
+});

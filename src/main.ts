@@ -1038,6 +1038,7 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] 
   app.addEventListener(type, (event) => {
     if (state.task === 'documentation') {
       documentation.highlightPointer(event);
+      documentation.signaturePointer(event);
     }
   });
 }

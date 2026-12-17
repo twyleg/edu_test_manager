@@ -787,6 +787,17 @@ export class GoogleDrive {
     });
   }
 
+  async updatePdf(id: string, bytes: Uint8Array): Promise<void> {
+    await this.request(
+      `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(id)}?uploadType=media&supportsAllDrives=true`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': pdfMimeType },
+        body: new Blob([new Uint8Array(bytes)], { type: pdfMimeType }),
+      },
+    );
+  }
+
   async readTextFile(item: DriveItem, signal?: AbortSignal): Promise<string> {
     const response = await this.request(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.id)}?alt=media&supportsAllDrives=true`,
