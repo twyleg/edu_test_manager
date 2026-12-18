@@ -229,6 +229,7 @@ function render(): void {
   state.workflowTest = Boolean(paths.test);
   state.correctedPdfs = state.inputFolder ? correctedPdfs : undefined;
   const focused = document.activeElement?.id;
+  const draftListScroll = app.querySelector<HTMLElement>('.draft-file-list')?.scrollTop;
   app.innerHTML = renderApp(
     state,
     state.task === 'match'
@@ -252,6 +253,12 @@ function render(): void {
     ),
     state.task === 'documentation' ? documentation.render(state.connected && !state.busy) : '',
   );
+  if (draftListScroll !== undefined) {
+    const list = app.querySelector<HTMLElement>('.draft-file-list');
+    if (list) {
+      list.scrollTop = draftListScroll;
+    }
+  }
   for (const id of [
     paths.csv ? 'match-csv' : '',
     paths.csv ? 'draft-csv' : '',

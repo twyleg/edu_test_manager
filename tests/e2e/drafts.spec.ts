@@ -260,3 +260,55 @@ for (const source of ['none', 'local', 'drive', 'document']) {
     await page.screenshot({ path: 'test-results/drafts-mobile.png', fullPage: true });
   });
 }
+
+test('bulk selection respects invalid files and preserves the file list scroll position', async ({
+  page,
+}) => {
+  await mockGoogleUi(page, false);
+  const files = Array.from({ length: 30 }, (_, index) => ({
+    id: `file-${index}`,
+    name: `${String(index + 1).padStart(2, '0')}_Student_Test.pdf`,
+    mimeType: 'application/pdf',
+  }));
+  files.push({ id: 'invalid', name: 'unmatched.pdf', mimeType: 'application/pdf' });
+  await page.route('https://www.googleapis.com/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/students-csv')) {
+      const rows = files
+        .slice(0, 30)
+        .map((_, index) => `${index + 1};Student;Test;student${index}@example.org`);
+      return route.fulfill({ body: `Nr.;Nachname;Vorname;E-Mail-Adresse\n${rows.join('\n')}` });
+    }
+    if (url.pathname === '/drive/v3/files') {
+      return route.fulfill({ json: { files } });
+    }
+    throw new Error(`Unexpected Drive operation ${url.pathname}`);
+  });
+  await page.route('https://gmail.googleapis.com/**', (route) =>
+    route.fulfill({ json: { emailAddress: 'teacher@example.org' } }),
+  );
+  await page.goto('/');
+  await page.locator('#connect').click();
+  await page.getByRole('tab', { name: 'Match students', exact: true }).click();
+  await page.locator('#match-folder').click();
+  await page.locator('#match-csv').click();
+  await page.getByRole('tab', { name: 'Prepare emails', exact: true }).click();
+  await page.locator('#draft-load').click();
+  const list = page.locator('.draft-file-list');
+  await expect(page.locator('#draft-file-30')).toBeDisabled();
+  await list.evaluate((element) => {
+    element.scrollTop = 500;
+  });
+  const scroll = await list.evaluate((element) => element.scrollTop);
+  expect(scroll).toBeGreaterThan(0);
+  await page.locator('#draft-file-10').uncheck({ force: true });
+  expect(await list.evaluate((element) => element.scrollTop)).toBe(scroll);
+  await page.locator('#draft-select-none').click();
+  await expect(page.locator('#draft-file-0')).not.toBeChecked();
+  await expect(page.locator('#draft-prepare')).toBeDisabled();
+  await page.locator('#draft-select-all').click();
+  await expect(page.locator('#draft-file-0')).toBeChecked();
+  await expect(page.locator('#draft-file-29')).toBeChecked();
+  await expect(page.locator('#draft-file-30')).not.toBeChecked();
+  await expect(page.locator('#draft-toggle-compose')).toContainText('30 of 31 PDFs selected');
+});
