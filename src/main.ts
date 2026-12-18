@@ -130,7 +130,7 @@ function applyPaths(): void {
   syncSliceFolders();
   matching.setPaths(folders.split, paths.csv, folders.previews, paths.test);
   documentation.setPaths(paths.course, paths.test, matching.folder || folders.split, paths.csv);
-  drafts.setPaths(folders, paths.csv);
+  drafts.setPaths(folders, paths.csv, paths.course, paths.test);
   saveWorkflow(paths);
 }
 async function refreshPaths(): Promise<void> {
@@ -145,7 +145,8 @@ async function refreshPaths(): Promise<void> {
     if (!courseSubjects.has(course.id)) {
       courseSubjects.set(course.id, deriveCourseSubject(drive, course));
     }
-    preparation.setDerivedSubject(course.id, await courseSubjects.get(course.id));
+    const subject = await courseSubjects.get(course.id);
+    preparation.setDerivedSubject(course.id, subject);
     if (checkedCourse !== paths.course.id) {
       await confirmCourseSetup(drive, paths.course);
       checkedCourse = paths.course.id;
@@ -156,6 +157,7 @@ async function refreshPaths(): Promise<void> {
     syncSliceFolders();
     correctedPdfs = state.inputFolder ? await drive.listFolderPdfs(state.inputFolder.id) : [];
     applyPaths();
+    drafts.setDerivedSubject(course.id, subject);
   } catch (error) {
     state.error = errorMessage(error);
   } finally {
@@ -1051,6 +1053,9 @@ app.addEventListener('change', (event) => {
   ) {
     preparation.change(input.id, input.value);
     return;
+  }
+  if (input.id === 'draft-template-type' && !state.busy) {
+    drafts.changeTemplateType(input.value);
   }
   if (input.name === 'draft-mode' && input.checked && !state.busy) {
     drafts.changeMode(input.value);

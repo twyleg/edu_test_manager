@@ -142,6 +142,22 @@ for (const source of ['none', 'local', 'drive', 'document']) {
     await page.locator('#draft-load').click();
     await expect(page.locator('#draft-compose-body')).toBeVisible();
     await expect(page.locator('#draft-file-2')).toBeDisabled();
+    await expect(page.locator('#draft-body')).toContainText('Beste Grüße');
+    await page.locator('#draft-template-type').selectOption('LZK');
+    await expect(page.locator('#draft-subject')).toHaveValue('LZK');
+    await page.locator('#draft-subject').fill('Meine LZK');
+    await page.locator('#draft-body').fill('LZK-Nachricht');
+    await page.locator('#draft-template-type').selectOption('Klausur');
+    await expect(page.locator('#draft-subject')).toHaveValue('Klausur');
+    await page.locator('#draft-template-type').selectOption('LZK');
+    await expect(page.locator('#draft-subject')).toHaveValue('Meine LZK');
+    await expect(page.locator('#draft-body')).toHaveValue('LZK-Nachricht');
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem('edu-test-manager-template-LZK')!).subject,
+      ),
+    ).toBe('Meine LZK');
+    await page.locator('#draft-template-type').selectOption('Klausur');
     await page.locator('#draft-subject').fill('Deine {{Klasse}}-Arbeit, {{Vorname}}');
     await expect(page.locator('#draft-tags')).toHaveCount(0);
     await expect(page.locator('#draft-labels')).toHaveValue('bulk-send');
