@@ -451,9 +451,9 @@ test('documentation uses independent collapsible subtasks and opens marks after 
   page,
 }) => {
   const state = await setup(page);
-  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(4);
+  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(5);
   await expect(page.locator('#doc-setup')).toHaveAttribute('aria-expanded', 'true');
-  for (const id of ['doc-pass-points', 'doc-pass-mark', 'doc-results']) {
+  for (const id of ['doc-pass-points', 'doc-pass-mark', 'doc-results', 'doc-sheet']) {
     await expect(page.locator('#' + id)).toBeDisabled();
     await expect(page.locator('#' + id)).toHaveAttribute('aria-expanded', 'false');
   }
@@ -552,4 +552,52 @@ test('points and grade highlights use reusable course areas without downloading 
   await page.locator('#doc-pass-points').click();
   await expect(page.locator('#doc-points')).toBeEnabled();
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
+});
+
+test('exports current results to the remembered spreadsheet', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'edu-test-manager-documentation-sheet',
+      JSON.stringify({
+        id: 'sheet',
+        name: 'Course report',
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+      }),
+    );
+  });
+  let batch: { requests: { updateCells: { rows: unknown[] } }[] };
+  await page.route('https://sheets.googleapis.com/v4/spreadsheets/**', async (route) => {
+    if (route.request().method() === 'POST') {
+      batch = route.request().postDataJSON();
+      await route.fulfill({ json: {} });
+    } else {
+      await route.fulfill({
+        json: {
+          sheets: [
+            { properties: { title: 'Import', sheetId: 1, gridProperties: { rowCount: 100 } } },
+          ],
+        },
+      });
+    }
+  });
+  await setup(
+    page,
+    JSON.stringify({
+      'Müller, Anna': { points: '17,5', mark: '2+' },
+      'Schmidt, Ben': { points: '10', mark: '3' },
+    }),
+  );
+  await loadExams(page);
+  await page.locator('#doc-sheet').click();
+  await expect(page.locator('#doc-sheet-body')).toContainText('Course report');
+  await page.locator('#doc-sheet-subject').fill('Physik');
+  await page.locator('#doc-sheet-level').fill('6');
+  await page.locator('#doc-sheet-course').fill('PH6d');
+  await page.locator('#doc-sheet-year').fill('2026');
+  await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
+  await page.locator('#doc-sheet-export').click();
+  await expect(page.locator('#doc-progress')).toContainText(
+    'Updated Import in Course report with 2 students',
+  );
+  expect(batch.requests[1].updateCells.rows).toHaveLength(2);
 });

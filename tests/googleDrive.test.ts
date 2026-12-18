@@ -378,3 +378,50 @@ describe('results JSON uploads', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+describe('Documentation spreadsheet', () => {
+  it('updates metadata and replaces all old student values in a single batch', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          sheets: [
+            { properties: { title: 'Import', sheetId: 7, gridProperties: { rowCount: 100 } } },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    await authorizedDrive().writeDocumentationSheet(
+      'sheet-id',
+      ['Physik', '6', 'PH6d', '2026', '1'],
+      [['Müller, Anna', '2+', '17,5']],
+    );
+    const body = JSON.parse(fetchMock.mock.calls[1][1]!.body as string);
+    expect(body.requests).toHaveLength(2);
+    expect(body.requests[0].updateCells.rows[1].values[0].userEnteredValue).toEqual({
+      numberValue: 6,
+    });
+    expect(body.requests[1].updateCells.range).toEqual({
+      sheetId: 7,
+      startRowIndex: 9,
+      endRowIndex: 100,
+      startColumnIndex: 0,
+      endColumnIndex: 3,
+    });
+    expect(
+      body.requests[1].updateCells.rows[0].values.map(
+        (cell: { userEnteredValue: unknown }) => cell.userEnteredValue,
+      ),
+    ).toEqual([{ stringValue: 'Müller, Anna' }, { stringValue: '2+' }, { numberValue: 17.5 }]);
+  });
+
+  it('does not write when the Import tab is missing', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(json({ sheets: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(authorizedDrive().writeDocumentationSheet('sheet-id', [], [])).rejects.toThrow(
+      'no Import sheet',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

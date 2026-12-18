@@ -29,7 +29,7 @@ interface CachedToken {
   expiresAt: number;
   scope?: string;
 }
-type PickerKind = 'pdf' | 'folder' | 'csv' | 'attachment';
+type PickerKind = 'pdf' | 'folder' | 'csv' | 'attachment' | 'sheet';
 interface Callbacks {
   onConnection: (connected: boolean) => void;
   onError: (message: string) => void;
@@ -235,11 +235,13 @@ export class GoogleDrive {
     const mimeTypes =
       kind === 'attachment'
         ? ''
-        : kind === 'folder'
-          ? folderMimeType
-          : kind === 'pdf'
-            ? pdfMimeType
-            : 'text/csv,application/csv,text/plain,application/vnd.ms-excel,application/octet-stream';
+        : kind === 'sheet'
+          ? 'application/vnd.google-apps.spreadsheet'
+          : kind === 'folder'
+            ? folderMimeType
+            : kind === 'pdf'
+              ? pdfMimeType
+              : 'text/csv,application/csv,text/plain,application/vnd.ms-excel,application/octet-stream';
     // Picker defaults to /favicon.ico for its parent-side RPC relay. Serve a
     // real same-origin HTML document instead of relying on a missing favicon.
     const relayUrl = new URL(
@@ -263,13 +265,15 @@ export class GoogleDrive {
     };
     const builder = new picker.PickerBuilder()
       .setTitle(
-        kind === 'attachment'
-          ? 'Choose a shared attachment'
-          : kind === 'pdf'
-            ? 'Choose an exam PDF'
-            : kind === 'csv'
-              ? 'Choose a student CSV'
-              : 'Choose an output folder',
+        kind === 'sheet'
+          ? 'Choose a Google Sheets document'
+          : kind === 'attachment'
+            ? 'Choose a shared attachment'
+            : kind === 'pdf'
+              ? 'Choose an exam PDF'
+              : kind === 'csv'
+                ? 'Choose a student CSV'
+                : 'Choose an output folder',
       )
       .setDeveloperKey(googleConfig.apiKey!)
       .setAppId(googleConfig.appId!)
@@ -358,17 +362,24 @@ export class GoogleDrive {
                   ? item.mimeType === folderMimeType
                   : kind === 'csv'
                     ? !/\.csv$/i.test(item.name)
-                    : item.mimeType !== (kind === 'pdf' ? pdfMimeType : folderMimeType)),
+                    : item.mimeType !==
+                      (kind === 'pdf'
+                        ? pdfMimeType
+                        : kind === 'sheet'
+                          ? 'application/vnd.google-apps.spreadsheet'
+                          : folderMimeType)),
             )
           ) {
             this.callbacks?.onError(
-              kind === 'attachment'
-                ? 'Please select files.'
-                : kind === 'pdf'
-                  ? 'Please select a PDF file.'
-                  : kind === 'csv'
-                    ? 'Please select a CSV file.'
-                    : 'Please select a folder.',
+              kind === 'sheet'
+                ? 'Please select a Google Sheets document.'
+                : kind === 'attachment'
+                  ? 'Please select files.'
+                  : kind === 'pdf'
+                    ? 'Please select a PDF file.'
+                    : kind === 'csv'
+                      ? 'Please select a CSV file.'
+                      : 'Please select a folder.',
             );
             return;
           }
@@ -850,6 +861,79 @@ export class GoogleDrive {
     return (await response.json()) as DriveItem;
   }
 
+  async writeDocumentationSheet(
+    id: string,
+    metadata: string[],
+    entries: [string, string, string][],
+  ): Promise<void> {
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
+    const response = await this.request(`${base}?fields=sheets.properties`, {});
+    const data = (await response.json()) as {
+      sheets?: {
+        properties?: { title?: string; sheetId?: number; gridProperties?: { rowCount?: number } };
+      }[];
+    };
+    const sheet = data.sheets?.find((item) => item.properties?.title === 'Import')?.properties;
+    if (sheet?.sheetId === undefined) {
+      throw new Error('The selected spreadsheet has no Import sheet.');
+    }
+    const cell = (value: string, numeric = false) => {
+      const normalized = value.trim().replace(',', '.');
+      return {
+        userEnteredValue:
+          numeric && /^-?\d+(?:\.\d+)?$/.test(normalized)
+            ? { numberValue: Number(normalized) }
+            : { stringValue: value },
+      };
+    };
+    const rows = entries.map(([name, mark, points]) => ({
+      values: [cell(name), cell(mark, true), cell(points, true)],
+    }));
+    const requests: unknown[] = [];
+    const needed = Math.max(10 + entries.length - 1, sheet.gridProperties?.rowCount || 0);
+    if (needed > (sheet.gridProperties?.rowCount || 0)) {
+      requests.push({
+        updateSheetProperties: {
+          properties: { sheetId: sheet.sheetId, gridProperties: { rowCount: needed } },
+          fields: 'gridProperties.rowCount',
+        },
+      });
+    }
+    requests.push({
+      updateCells: {
+        range: {
+          sheetId: sheet.sheetId,
+          startRowIndex: 2,
+          endRowIndex: 7,
+          startColumnIndex: 1,
+          endColumnIndex: 2,
+        },
+        rows: metadata.map((value, i) => ({
+          values: [cell(value, i === 1 || i === 3 || i === 4)],
+        })),
+        fields: 'userEnteredValue',
+      },
+    });
+    requests.push({
+      updateCells: {
+        range: {
+          sheetId: sheet.sheetId,
+          startRowIndex: 9,
+          endRowIndex: needed,
+          startColumnIndex: 0,
+          endColumnIndex: 3,
+        },
+        rows,
+        fields: 'userEnteredValue',
+      },
+    });
+    await this.request(`${base}:batchUpdate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requests }),
+    });
+  }
+
   private clearToken(): void {
     this.token = null;
     try {
@@ -865,7 +949,11 @@ export class GoogleDrive {
     init: RequestInit = {},
     allowedStatuses: number[] = [],
   ): Promise<Response> {
-    const service = url.startsWith('https://gmail.googleapis.com/') ? 'Gmail' : 'Google Drive';
+    const service = url.startsWith('https://gmail.googleapis.com/')
+      ? 'Gmail'
+      : url.startsWith('https://sheets.googleapis.com/')
+        ? 'Google Sheets'
+        : 'Google Drive';
     if (!this.connected) {
       this.clearToken();
       throw new GoogleHttpError(

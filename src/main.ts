@@ -67,7 +67,7 @@ let courseMenuOpen = false;
 let studentMenuOpen = false;
 let sourceBytes: Uint8Array | undefined;
 let controller: AbortController | undefined;
-let pickerTask: 'preparation' | 'slice' | 'match' | 'drafts' = 'slice';
+let pickerTask: 'preparation' | 'slice' | 'match' | 'drafts' | 'documentation' = 'slice';
 const examCache = new ExamCache(drive);
 examCache.setCourse(paths.course?.id);
 const matching = new MatchingTask(
@@ -788,6 +788,14 @@ app.addEventListener('click', (event) => {
     if (state.task === 'send' && batchSend.handle(target.id)) {
       return;
     }
+    if (target.id === 'doc-sheet-pick') {
+      globalPicker = undefined;
+      pickerTask = 'documentation';
+      state.busy = 'picker';
+      render();
+      drive.openPicker('sheet');
+      return;
+    }
     if (state.task === 'documentation' && documentation.handle(target.id)) {
       return;
     }
@@ -1191,6 +1199,11 @@ function initializeGoogle(): void {
             return;
           }
           selectStudentList(item);
+          return;
+        }
+        if (pickerTask === 'documentation') {
+          documentation.acceptSheet(item);
+          render();
           return;
         }
         if (pickerTask === 'preparation') {

@@ -33,7 +33,7 @@ Open http://localhost:8080. Without Google credentials, you can still choose a l
 
 In the same Google Cloud project:
 
-1. Enable **Google Drive API**, **Google Picker API**, and **Gmail API**.
+1. Enable **Google Drive API**, **Google Picker API**, **Google Sheets API**, and **Gmail API**.
 2. Configure the OAuth consent screen. While the application is in testing, add your Google account as a test user. Configure the scopes `https://www.googleapis.com/auth/drive.file`, `https://www.googleapis.com/auth/drive`, `https://www.googleapis.com/auth/gmail.compose`, and `https://www.googleapis.com/auth/gmail.modify`. The header **Connect Google** button requests them together for the workflow. Google may require additional verification for publicly deployed apps using these restricted scopes.
 3. Create an OAuth 2.0 client of type **Web application**. Add `http://localhost:8080` and `http://127.0.0.1:8080` as authorized JavaScript origins. The GIS token flow does not require a redirect URI or a client secret.
 4. Create an API key. Restrict it to the Google Picker API and Google Drive API. Under website restrictions, allow the application’s HTTP referrers (for development, `http://localhost:8080/*` and `http://127.0.0.1:8080/*`) and `https://docs.google.com/*`, where Google hosts the Picker iframe. See [Google’s API-key configuration instructions](https://developers.google.com/workspace/drive/picker/guides/web-picker#create_an_api_key).
@@ -86,6 +86,8 @@ The JSON text view is editable. Valid JSON edits immediately update the review f
   }
 }
 ```
+
+The **Export to Google Sheets** subtask writes the current results to the selected spreadsheet’s `Import` tab. Enter the subject, year level, course name and the separate year for B6; the participant count comes from the results. Export replaces B3:B7 and the student values in A10:C, including rows left over from an earlier export. Complete all marks and points first. The selected spreadsheet is remembered when folder remembering is enabled. Enable the Google Sheets API in the same Google Cloud project.
 
 An existing `results.json` in the current test directory is loaded for continuation and updated in place. Older course-level files are left untouched; move or copy a file into a test directory only if its results belong to that test. The student CSV supplies the surname/first-name boundary when migrating old keys such as `"Müller Anna"` to `"Müller, Anna"`, including compound surnames and multiple first names. Unknown entries are retained without guessing how to split their names. Conflicting old/new entries or ambiguous old names block saving until resolved. Entries for other students remain, and each test has its own results file. Duplicate student names, duplicate matched PDF filenames and malformed existing results block saving. Unsaved entries lock shared selections and prompt before reloading or leaving the page. Retrying a failed save uses the same file ID and retains the active pass.
 
