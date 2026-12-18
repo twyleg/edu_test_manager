@@ -51,6 +51,12 @@ export class ExamCache {
     this.cachedBytes = 0;
   }
 
+  invalidate(id: string): void {
+    this.pending.get(id)?.controller.abort();
+    this.pending.delete(id);
+    this.remove(id);
+  }
+
   private remove(id: string): void {
     const entry = this.entries.get(id);
     if (entry) {
