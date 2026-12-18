@@ -33,20 +33,7 @@ async function setup(
   });
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const firstPage = pdf.addPage([595, 842]);
-  firstPage.drawText('Points: 17,5  Mark: 2+', { x: 320, y: 790, size: 16, font });
-  const appearance = pdf.context.formXObject([], { BBox: [0, 0, 50, 20] });
-  firstPage.node.addAnnot(
-    pdf.context.register(
-      pdf.context.obj({
-        Type: 'Annot',
-        Subtype: 'Ink',
-        Rect: [400, 730, 450, 750],
-        AP: { N: pdf.context.register(appearance) },
-      }),
-    ),
-  );
-
+  pdf.addPage([595, 842]).drawText('Points: 17,5  Mark: 2+', { x: 320, y: 790, size: 16, font });
   const bytes = Buffer.from(await pdf.save());
   let saved = initial;
   let resultId = initial === undefined ? '' : 'existing-results';
@@ -567,7 +554,7 @@ test('points and grade highlights use reusable course areas without downloading 
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
 });
 
-test('selects and adjusts a batch signature before saving', async ({ page }) => {
+test('draws and adjusts a batch signature before saving', async ({ page }) => {
   const state = await setup(page);
   await loadExams(page);
   await expect(page.locator('#panel-documentation .subtask-heading button')).toHaveText([
@@ -578,19 +565,26 @@ test('selects and adjusts a batch signature before saving', async ({ page }) => 
     /Review & save results.json/,
   ]);
   await page.locator('#doc-signature').click();
-  const ink = page.locator('#signature-ink');
-  await expect(ink).toBeVisible();
-  await expect(ink.locator('rect')).toHaveCount(1);
-  await ink.locator('rect').click();
-  await expect(ink.locator('rect')).toHaveClass('selected');
+  await page.locator('#signature-edit').click();
+  const canvas = page.locator('.signature-editor .excalidraw canvas.interactive');
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.55);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.58, { steps: 10 });
+  await page.mouse.up();
+  await page.screenshot({ path: '/tmp/signature-editor.png' });
+  await page.getByRole('button', { name: 'Apply template' }).click();
+  await expect(page.locator('#signature-ink image')).toHaveCount(1);
   await page.locator('#signature-next').click();
-  const before = await page.locator('#signature-ink rect').getAttribute('x');
+  await expect(page.locator('#signature-ink image')).toHaveCount(1);
+  const before = await page.locator('#signature-ink image').getAttribute('x');
   await page.locator('#signature-right').click();
-  await expect(page.locator('#signature-ink rect')).not.toHaveAttribute('x', before!);
+  await expect(page.locator('#signature-ink image')).not.toHaveAttribute('x', before!);
   await page.screenshot({ path: '/tmp/signature-review.png' });
   await page.locator('#signature-save').click();
-  await expect(page.locator('#doc-progress')).toContainText('Saved signatures on 1 exams');
-  expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+  await expect(page.locator('#doc-progress')).toContainText('Saved signatures on 2 exams');
+  expect(state.writes.filter((write) => write.method === 'PATCH')).toHaveLength(2);
   await page.locator('#doc-pass-points').click();
   await expect(page.locator('#doc-points')).toBeVisible();
 });
