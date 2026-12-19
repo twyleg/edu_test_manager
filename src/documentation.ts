@@ -1,6 +1,7 @@
 import { rememberStudentFolder } from './privacy';
 import type { GoogleDrive } from './googleDrive';
 import type { DriveItem } from './types';
+import type { Subject } from './testNames';
 import { parseStudents } from './students';
 import { escapeHtml as html } from './view';
 import { openPagePreview } from './pagePreview';
@@ -97,7 +98,7 @@ export class DocumentationTask {
   }
 
   private async exportSheet(): Promise<void> {
-    if (this.busy || !this.sheet || !this.drive.workflowAccess) {
+    if (this.busy || !this.sheet || !this.course || !this.drive.workflowAccess) {
       return;
     }
     try {
@@ -113,13 +114,14 @@ export class DocumentationTask {
       if (![subject, level, course, year].every((value) => value.trim())) {
         throw new Error('Enter the subject, year level, course name and year before exporting.');
       }
-      this.begin('Writing results to Google Sheets…', true, 'sheet');
+      this.begin('Creating Ergebnisbogen from the template…', true, 'sheet');
+      const copy = await this.drive.copyDocumentationTemplate(this.sheet.id, this.course.id);
       await this.drive.writeDocumentationSheet(
-        this.sheet.id,
+        copy.id,
         [subject.trim(), level.trim(), course.trim(), year.trim(), String(entries.length)],
         entries.map(([name, result]) => [name, result.mark, result.points]),
       );
-      this.message = `Updated Import in ${this.sheet.name} with ${entries.length} students.`;
+      this.message = `Created Ergebnisbogen in ${this.course.name} with ${entries.length} students.`;
     } catch (error) {
       this.failure(error);
     } finally {
@@ -151,6 +153,27 @@ export class DocumentationTask {
     this.test = test;
     this.folder = folder;
     this.csv = csv;
+    const name = course?.name.trim() || '';
+    this.sheetFields = {
+      subject: '',
+      level: name.match(/^(?:PH|IF)?(Q[12]|(?:1[01]|[5-9]))/i)?.[1]?.toUpperCase() || '',
+      course: name,
+      year: String(new Date().getFullYear()),
+    };
+  }
+
+  setDerivedSubject(courseId: string, subject?: Subject): void {
+    if (this.course?.id !== courseId || !subject) {
+      return;
+    }
+    if (!this.sheetFields.subject) {
+      this.sheetFields.subject = subject;
+    }
+    const name = this.course.name.trim();
+    if (this.sheetFields.course === name) {
+      const prefix = subject === 'Physik' ? 'PH' : 'IF';
+      this.sheetFields.course = name.toUpperCase().startsWith(prefix) ? name : prefix + name;
+    }
   }
 
   private clearPreview(): void {
@@ -759,12 +782,12 @@ ${this.renderCrop()}
     const results = row
       ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries()))}>Save results.json</button></div></div>`
       : '';
-    const sheet = `<div class="documentation-export"><p class="form-text">Write the current results to the Import tab. Existing values in Import A10:C and B3:B7 will be replaced.</p><div class="documentation-navigation"><span>${html(this.sheet?.name || 'No spreadsheet selected')}</span><button id="doc-sheet-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose spreadsheet</button></div><div class="documentation-fields">${(
+    const sheet = `<div class="documentation-export"><p class="form-text">Create an Ergebnisbogen in the course folder from the selected template and fill it with the current results.</p><div class="documentation-navigation"><span>${html(this.sheet?.name || 'No template selected')}</span><button id="doc-sheet-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose template</button></div><div class="documentation-fields">${(
       [
         ['subject', 'Subject (Physik or Informatik)'],
         ['level', 'Year level (5–11, Q1 or Q2)'],
         ['course', 'Course name'],
-        ['year', 'Year (Import B6)'],
+        ['year', 'Year'],
       ] as const
     )
       .map(
@@ -773,7 +796,7 @@ ${this.renderCrop()}
       )
       .join(
         '',
-      )}</div><div class="documentation-navigation"><button id="doc-sheet-export" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sheet || Boolean(validation))}>Update spreadsheet</button></div></div>`;
+      )}</div><div class="documentation-navigation"><button id="doc-sheet-export" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sheet || Boolean(validation))}>Create Ergebnisbogen</button></div></div>`;
     const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">
       <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Review the exams in two subtasks: first record every student’s points, then their marks.</p></div></div>
@@ -783,7 +806,7 @@ ${this.renderCrop()}
       ${subtask('points', 'doc-pass-points', 2, 'Record points', row ? `${this.fieldCount('points')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'points' ? review : '')}
       ${subtask('mark', 'doc-pass-mark', 3, 'Record marks', row ? `${this.fieldCount('mark')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'mark' ? review : '')}
       ${subtask('results', 'doc-results', 4, 'Review & save results.json', row ? this.progressText() : 'Available after loading exams', Boolean(row), results)}
-      ${subtask('sheet', 'doc-sheet', 5, 'Export to Google Sheets', row ? this.sheet?.name || 'Choose a spreadsheet' : 'Available after loading exams', Boolean(row), sheet)}
+      ${subtask('sheet', 'doc-sheet', 5, 'Export to Google Sheets', row ? this.sheet?.name || 'Choose a template' : 'Available after loading exams', Boolean(row), sheet)}
       <div id="doc-progress" class="progress-area ${this.busy ? 'progress-active' : ''}" ${this.message ? '' : 'hidden'}><div class="progress-caption"><span role="status" aria-live="polite">${html(this.message)}</span>${this.busy && !this.saving ? '<button id="doc-cancel" class="btn btn-sm btn-outline-secondary">Cancel loading</button>' : ''}</div></div>
     </section>`;
   }

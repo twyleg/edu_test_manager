@@ -158,6 +158,7 @@ async function refreshPaths(): Promise<void> {
     correctedPdfs = state.inputFolder ? await drive.listFolderPdfs(state.inputFolder.id) : [];
     applyPaths();
     drafts.setDerivedSubject(course.id, subject);
+    documentation.setDerivedSubject(course.id, subject);
   } catch (error) {
     state.error = errorMessage(error);
   } finally {

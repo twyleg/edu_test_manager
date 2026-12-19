@@ -554,7 +554,7 @@ test('points and grade highlights use reusable course areas without downloading 
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
 });
 
-test('exports current results to the remembered spreadsheet', async ({ page }) => {
+test('copies the remembered template and exports current results', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
       'edu-test-manager-documentation-sheet',
@@ -587,9 +587,23 @@ test('exports current results to the remembered spreadsheet', async ({ page }) =
       'Schmidt, Ben': { points: '10', mark: '3' },
     }),
   );
+  let copied: unknown;
+  await page.route('https://www.googleapis.com/drive/v3/files/sheet/copy?*', async (route) => {
+    copied = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        id: 'sheet-copy',
+        name: 'Ergebnisbogen',
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+      },
+    });
+  });
   await loadExams(page);
   await page.locator('#doc-sheet').click();
   await expect(page.locator('#doc-sheet-body')).toContainText('Course report');
+  await expect(page.locator('#doc-sheet-level')).toHaveValue('8');
+  await expect(page.locator('#doc-sheet-course')).toHaveValue('8a');
+  await expect(page.locator('#doc-sheet-year')).toHaveValue(String(new Date().getFullYear()));
   await page.locator('#doc-sheet-subject').fill('Physik');
   await page.locator('#doc-sheet-level').fill('6');
   await page.locator('#doc-sheet-course').fill('PH6d');
@@ -597,7 +611,8 @@ test('exports current results to the remembered spreadsheet', async ({ page }) =
   await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
   await page.locator('#doc-sheet-export').click();
   await expect(page.locator('#doc-progress')).toContainText(
-    'Updated Import in Course report with 2 students',
+    'Created Ergebnisbogen in 8a with 2 students',
   );
+  expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['course'] });
   expect(batch.requests[1].updateCells.rows).toHaveLength(2);
 });

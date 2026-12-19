@@ -861,6 +861,18 @@ export class GoogleDrive {
     return (await response.json()) as DriveItem;
   }
 
+  async copyDocumentationTemplate(templateId: string, courseId: string): Promise<DriveItem> {
+    const response = await this.request(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(templateId)}/copy?supportsAllDrives=true&fields=id,name,mimeType`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Ergebnisbogen', parents: [courseId] }),
+      },
+    );
+    return (await response.json()) as DriveItem;
+  }
+
   async writeDocumentationSheet(
     id: string,
     metadata: string[],
