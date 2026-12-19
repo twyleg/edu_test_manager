@@ -418,6 +418,20 @@ export class DraftTask {
     this.refresh();
   }
 
+  private selectAll(included: boolean): void {
+    if (this.busy || this.started) {
+      return;
+    }
+    for (const row of this.rows) {
+      if (!row.issue) {
+        row.included = included;
+      }
+    }
+    this.prepared = false;
+    this.expanded.review = false;
+    this.refresh();
+  }
+
   prepare(): void {
     if (this.busy || this.started) {
       return;
@@ -582,6 +596,12 @@ export class DraftTask {
       return true;
     }
     switch (id) {
+      case 'draft-select-all':
+        this.selectAll(true);
+        break;
+      case 'draft-select-none':
+        this.selectAll(false);
+        break;
       case 'draft-load':
         void this.load();
         break;
@@ -667,7 +687,7 @@ export class DraftTask {
         <div class="panel-footer"><span>Matches files by their exact NR_NACHNAME_VORNAME.pdf filename.</span><button id="draft-load" class="btn btn-primary" ${disabled(locked || !this.folder || !this.csv || !this.google.draftsAccess || !this.google.matchingAccess)}>Load recipients & exams</button></div>
       </div></section>
       ${section('compose', 2, 'Choose files & write template', this.rows.length ? `${selected.length} of ${this.rows.length} PDFs selected` : 'Available after loading', this.rows.length > 0)}
-        <div class="draft-editor"><p>Gmail account: <strong>${html(this.account)}</strong></p><div class="draft-file-list">${this.rows.map((row, index) => `<label class="matching-file-row"><input id="draft-file-${index}" data-draft-file="${index}" type="checkbox" ${row.included ? 'checked' : ''} ${disabled(locked || Boolean(row.issue))} /><span><strong>${html(row.file.name)}</strong><small>${html(row.issue || row.student!.email)}</small></span></label>`).join('')}</div>
+        <div class="draft-editor"><p>Gmail account: <strong>${html(this.account)}</strong></p><div class="draft-file-actions"><button id="draft-select-all" class="btn btn-sm btn-outline-secondary" ${disabled(locked || !this.rows.some((row) => !row.issue && !row.included))}>Select all</button><button id="draft-select-none" class="btn btn-sm btn-outline-secondary" ${disabled(locked || !selected.length)}>Select none</button></div><div class="draft-file-list">${this.rows.map((row, index) => `<label class="matching-file-row"><input id="draft-file-${index}" data-draft-file="${index}" type="checkbox" ${row.included ? 'checked' : ''} ${disabled(locked || Boolean(row.issue))} /><span><strong>${html(row.file.name)}</strong><small>${html(row.issue || row.student!.email)}</small></span></label>`).join('')}</div>
         <label for="draft-template-type" class="form-label">Test type</label><select id="draft-template-type" class="form-select" ${disabled(locked)}><option value="LZK" ${this.templateType === 'LZK' ? 'selected' : ''}>LZK</option><option value="Klausur" ${this.templateType === 'Klausur' ? 'selected' : ''}>Klausur</option></select><p class="form-text">Subject and message are saved on this device for each test type.</p>
         <label for="draft-subject" class="form-label">Subject template</label><input id="draft-subject" class="form-control" value="${html(this.subject)}" ${disabled(locked)} />
         <label for="draft-labels" class="form-label">Gmail labels (comma-separated)</label><input id="draft-labels" class="form-control" placeholder="bulk-send, ph6c" value="${html(this.labels)}" ${disabled(locked)} /><p class="form-text">Applied to every draft. The selected course is added by default. Missing labels are created. Use bulk-send to find these drafts in Batch send; Gmail may take time to display labels.</p>
