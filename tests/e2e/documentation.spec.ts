@@ -51,6 +51,7 @@ async function setup(
         ? [folder('test', '01_Test')]
         : q.includes("'test'")
           ? [
+              folder('scans', '01_Scans'),
               folder('corrected', '02_Korrigiert'),
               folder('split', '03_Split'),
               folder('previews', '04_Previews'),
@@ -58,22 +59,41 @@ async function setup(
                 ? [{ id: resultId, name: 'results.json', mimeType: 'application/json' }]
                 : []),
             ]
-          : q.includes("'split'")
+          : q.includes("'scans'")
             ? [
+                { id: 'scan', name: '20260930_LZK-IF8a-Test.pdf', mimeType: 'application/pdf' },
+                { id: 'scan2', name: '20260928_KA-IF8a-Test.pdf', mimeType: 'application/pdf' },
                 {
-                  id: 'anna',
-                  name: '01_Müller_Anna.pdf',
+                  id: 'scan3',
+                  name: 'original.pdf',
                   mimeType: 'application/pdf',
-                  md5Checksum: 'anna-content',
-                },
-                {
-                  id: 'ben',
-                  name: '02_Schmidt_Ben.pdf',
-                  mimeType: 'application/pdf',
-                  md5Checksum: 'ben-content',
+                  createdTime: '2026-09-27T23:30:00Z',
                 },
               ]
-            : [];
+            : q.includes("'corrected'")
+              ? [
+                  {
+                    id: 'corrected-scan',
+                    name: '20200101_KA-IF8a-Test.pdf',
+                    mimeType: 'application/pdf',
+                  },
+                ]
+              : q.includes("'split'")
+                ? [
+                    {
+                      id: 'anna',
+                      name: '01_Müller_Anna.pdf',
+                      mimeType: 'application/pdf',
+                      md5Checksum: 'anna-content',
+                    },
+                    {
+                      id: 'ben',
+                      name: '02_Schmidt_Ben.pdf',
+                      mimeType: 'application/pdf',
+                      md5Checksum: 'ben-content',
+                    },
+                  ]
+                : [];
     await route.fulfill({ json: { files } });
   });
   await page.route('https://www.googleapis.com/drive/v3/files/*?*', async (route) => {
@@ -451,9 +471,9 @@ test('documentation uses independent collapsible subtasks and opens marks after 
   page,
 }) => {
   const state = await setup(page);
-  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(4);
+  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(5);
   await expect(page.locator('#doc-setup')).toHaveAttribute('aria-expanded', 'true');
-  for (const id of ['doc-pass-points', 'doc-pass-mark', 'doc-results']) {
+  for (const id of ['doc-pass-points', 'doc-pass-mark', 'doc-results', 'doc-sheet']) {
     await expect(page.locator('#' + id)).toBeDisabled();
     await expect(page.locator('#' + id)).toHaveAttribute('aria-expanded', 'false');
   }
@@ -552,4 +572,74 @@ test('points and grade highlights use reusable course areas without downloading 
   await page.locator('#doc-pass-points').click();
   await expect(page.locator('#doc-points')).toBeEnabled();
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
+});
+
+test('copies the remembered template and exports current results', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'edu-test-manager-documentation-sheet',
+      JSON.stringify({
+        id: 'sheet',
+        name: 'Course report',
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+      }),
+    );
+  });
+  let batch: { requests: { updateCells: { rows: unknown[] } }[] };
+  await page.route('https://sheets.googleapis.com/v4/spreadsheets/**', async (route) => {
+    if (route.request().method() === 'POST') {
+      batch = route.request().postDataJSON();
+      await route.fulfill({ json: {} });
+    } else {
+      await route.fulfill({
+        json: {
+          sheets: [
+            { properties: { title: 'Import', sheetId: 1, gridProperties: { rowCount: 100 } } },
+          ],
+        },
+      });
+    }
+  });
+  await setup(
+    page,
+    JSON.stringify({
+      'Müller, Anna': { points: '17,5', mark: '2+' },
+      'Schmidt, Ben': { points: '10', mark: '3' },
+    }),
+  );
+  let copied: unknown;
+  await page.route('https://www.googleapis.com/drive/v3/files/sheet/copy?*', async (route) => {
+    copied = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        id: 'sheet-copy',
+        name: 'Ergebnisbogen',
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+      },
+    });
+  });
+  await loadExams(page);
+  await page.locator('#doc-sheet').click();
+  await expect(page.locator('#doc-sheet-body')).toContainText('Course report');
+  await expect(page.locator('#doc-sheet-level')).toHaveValue('8');
+  await expect(page.locator('#doc-sheet-course')).toHaveValue('8a');
+  await expect(page.locator('#doc-sheet-date')).toHaveValue('2026-09-28');
+  await page.locator('#doc-sheet-subject').fill('Physik');
+  await page.locator('#doc-sheet-level').fill('6');
+  await page.locator('#doc-sheet-course').fill('PH6d');
+  await page.locator('#doc-sheet-date').fill('2026-10-03');
+  await expect(page.getByRole('link', { name: 'Open Ergebnisbogen' })).toHaveCount(0);
+  await page.locator('#doc-sheet-export').click();
+  await expect(page.locator('#doc-progress')).toContainText(
+    'Created Ergebnisbogen in LZKs / 01_Test with 2 students',
+  );
+  expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['test'] });
+  expect(batch.requests[1].updateCells.rows).toHaveLength(2);
+  const link = page.getByRole('link', { name: 'Open Ergebnisbogen' });
+  await expect(link).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-copy/edit');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await page.locator('#doc-sheet').click();
+  await page.locator('#doc-sheet').click();
+  await expect(link).toBeVisible();
+  await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
 });
