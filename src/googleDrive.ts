@@ -861,13 +861,13 @@ export class GoogleDrive {
     return (await response.json()) as DriveItem;
   }
 
-  async copyDocumentationTemplate(templateId: string, courseId: string): Promise<DriveItem> {
+  async copyDocumentationTemplate(templateId: string, testId: string): Promise<DriveItem> {
     const response = await this.request(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(templateId)}/copy?supportsAllDrives=true&fields=id,name,mimeType`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Ergebnisbogen', parents: [courseId] }),
+        body: JSON.stringify({ name: 'Ergebnisbogen', parents: [testId] }),
       },
     );
     return (await response.json()) as DriveItem;
@@ -921,7 +921,16 @@ export class GoogleDrive {
           endColumnIndex: 2,
         },
         rows: metadata.map((value, i) => ({
-          values: [cell(value, i === 1 || i === 3 || i === 4)],
+          values: [
+            i === 3
+              ? {
+                  userEnteredValue: {
+                    numberValue:
+                      (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000,
+                  },
+                }
+              : cell(value, i === 1 || i === 4),
+          ],
         })),
         fields: 'userEnteredValue',
       },

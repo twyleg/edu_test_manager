@@ -51,6 +51,7 @@ async function setup(
         ? [folder('test', '01_Test')]
         : q.includes("'test'")
           ? [
+              folder('scans', '01_Scans'),
               folder('corrected', '02_Korrigiert'),
               folder('split', '03_Split'),
               folder('previews', '04_Previews'),
@@ -58,22 +59,24 @@ async function setup(
                 ? [{ id: resultId, name: 'results.json', mimeType: 'application/json' }]
                 : []),
             ]
-          : q.includes("'split'")
-            ? [
-                {
-                  id: 'anna',
-                  name: '01_Müller_Anna.pdf',
-                  mimeType: 'application/pdf',
-                  md5Checksum: 'anna-content',
-                },
-                {
-                  id: 'ben',
-                  name: '02_Schmidt_Ben.pdf',
-                  mimeType: 'application/pdf',
-                  md5Checksum: 'ben-content',
-                },
-              ]
-            : [];
+          : q.includes("'scans'")
+            ? [{ id: 'scan', name: '20260930_LZK-IF8a-Test.pdf', mimeType: 'application/pdf' }]
+            : q.includes("'split'")
+              ? [
+                  {
+                    id: 'anna',
+                    name: '01_Müller_Anna.pdf',
+                    mimeType: 'application/pdf',
+                    md5Checksum: 'anna-content',
+                  },
+                  {
+                    id: 'ben',
+                    name: '02_Schmidt_Ben.pdf',
+                    mimeType: 'application/pdf',
+                    md5Checksum: 'ben-content',
+                  },
+                ]
+              : [];
     await route.fulfill({ json: { files } });
   });
   await page.route('https://www.googleapis.com/drive/v3/files/*?*', async (route) => {
@@ -603,16 +606,16 @@ test('copies the remembered template and exports current results', async ({ page
   await expect(page.locator('#doc-sheet-body')).toContainText('Course report');
   await expect(page.locator('#doc-sheet-level')).toHaveValue('8');
   await expect(page.locator('#doc-sheet-course')).toHaveValue('8a');
-  await expect(page.locator('#doc-sheet-year')).toHaveValue(String(new Date().getFullYear()));
+  await expect(page.locator('#doc-sheet-date')).toHaveValue('2026-09-30');
   await page.locator('#doc-sheet-subject').fill('Physik');
   await page.locator('#doc-sheet-level').fill('6');
   await page.locator('#doc-sheet-course').fill('PH6d');
-  await page.locator('#doc-sheet-year').fill('2026');
+  await page.locator('#doc-sheet-date').fill('2026-10-03');
   await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
   await page.locator('#doc-sheet-export').click();
   await expect(page.locator('#doc-progress')).toContainText(
-    'Created Ergebnisbogen in 8a with 2 students',
+    'Created Ergebnisbogen in LZKs / 01_Test with 2 students',
   );
-  expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['course'] });
+  expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['test'] });
   expect(batch.requests[1].updateCells.rows).toHaveLength(2);
 });

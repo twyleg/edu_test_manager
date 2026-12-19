@@ -45,7 +45,7 @@ export class DocumentationTask {
   private dirty = false;
   private expanded = { setup: true, points: false, mark: false, results: false, sheet: false };
   private sheet?: DriveItem = this.readSheet();
-  private sheetFields = { subject: '', level: '', course: '', year: '' };
+  private sheetFields = { subject: '', level: '', course: '', date: '' };
   private indices = { points: 0, mark: 0 };
   private busyStage: 'setup' | 'points' | 'mark' | 'results' | 'sheet' = 'setup';
   private highlights = new ExamHighlights();
@@ -98,7 +98,7 @@ export class DocumentationTask {
   }
 
   private async exportSheet(): Promise<void> {
-    if (this.busy || !this.sheet || !this.course || !this.drive.workflowAccess) {
+    if (this.busy || !this.sheet || !this.course || !this.test || !this.drive.workflowAccess) {
       return;
     }
     try {
@@ -110,18 +110,20 @@ export class DocumentationTask {
       ) {
         throw new Error('Complete every name, mark and points value before exporting.');
       }
-      const { subject, level, course, year } = this.sheetFields;
-      if (![subject, level, course, year].every((value) => value.trim())) {
-        throw new Error('Enter the subject, year level, course name and year before exporting.');
+      const { subject, level, course, date } = this.sheetFields;
+      if (![subject, level, course, date].every((value) => value.trim())) {
+        throw new Error(
+          'Enter the subject, year level, course name and test date before exporting.',
+        );
       }
       this.begin('Creating Ergebnisbogen from the template…', true, 'sheet');
-      const copy = await this.drive.copyDocumentationTemplate(this.sheet.id, this.course.id);
+      const copy = await this.drive.copyDocumentationTemplate(this.sheet.id, this.test.id);
       await this.drive.writeDocumentationSheet(
         copy.id,
-        [subject.trim(), level.trim(), course.trim(), year.trim(), String(entries.length)],
+        [subject.trim(), level.trim(), course.trim(), date.trim(), String(entries.length)],
         entries.map(([name, result]) => [name, result.mark, result.points]),
       );
-      this.message = `Created Ergebnisbogen in ${this.course.name} with ${entries.length} students.`;
+      this.message = `Created Ergebnisbogen in ${this.test.name} with ${entries.length} students.`;
     } catch (error) {
       this.failure(error);
     } finally {
@@ -158,7 +160,7 @@ export class DocumentationTask {
       subject: '',
       level: name.match(/^(?:PH|IF)?(Q[12]|(?:1[01]|[5-9]))/i)?.[1]?.toUpperCase() || '',
       course: name,
-      year: String(new Date().getFullYear()),
+      date: '',
     };
   }
 
@@ -298,6 +300,46 @@ export class DocumentationTask {
       );
       const files = await this.drive.listFolderPdfs(this.folder.id, this.controller!.signal);
       const { rows, unmatched } = documentationRows(files, students);
+      // Imported scans carry the test date in their filename. Avoid guessing if dates conflict.
+      if (!this.sheetFields.date) {
+        try {
+          const folders = await this.drive.listFolderItems(
+            this.test.id,
+            undefined,
+            this.controller!.signal,
+          );
+          const scanFolders = folders.filter(
+            (item) =>
+              ['01_Scans', '02_Korrigiert'].includes(item.name) &&
+              item.mimeType === 'application/vnd.google-apps.folder',
+          );
+          const scans = (
+            await Promise.all(
+              scanFolders.map((folder) =>
+                this.drive.listFolderPdfs(folder.id, this.controller!.signal),
+              ),
+            )
+          ).flat();
+          const dates = new Set(
+            scans.flatMap((scan) => {
+              const match = /^(\d{4})(\d{2})(\d{2})_(?:KA|LZK)-/i.exec(scan.name);
+              if (!match) {
+                return [];
+              }
+              const date = `${match[1]}-${match[2]}-${match[3]}`;
+              const parsed = new Date(`${date}T00:00:00Z`);
+              return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
+                ? [date]
+                : [];
+            }),
+          );
+          if (dates.size === 1) {
+            this.sheetFields.date = [...dates][0];
+          }
+        } catch {
+          // Scan metadata is optional; the date can be entered manually.
+        }
+      }
       const store = new ResultsStore(this.test, students);
       const base = await store.read(this.drive, this.controller!.signal);
       for (const row of rows) {
@@ -782,17 +824,17 @@ ${this.renderCrop()}
     const results = row
       ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries()))}>Save results.json</button></div></div>`
       : '';
-    const sheet = `<div class="documentation-export"><p class="form-text">Create an Ergebnisbogen in the course folder from the selected template and fill it with the current results.</p><div class="documentation-navigation"><span>${html(this.sheet?.name || 'No template selected')}</span><button id="doc-sheet-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose template</button></div><div class="documentation-fields">${(
+    const sheet = `<div class="documentation-export"><p class="form-text">Create an Ergebnisbogen in the test folder from the selected template and fill it with the current results.</p><div class="documentation-navigation"><span>${html(this.sheet?.name || 'No template selected')}</span><button id="doc-sheet-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose template</button></div><div class="documentation-fields">${(
       [
         ['subject', 'Subject (Physik or Informatik)'],
         ['level', 'Year level (5–11, Q1 or Q2)'],
         ['course', 'Course name'],
-        ['year', 'Year'],
+        ['date', 'Test date'],
       ] as const
     )
       .map(
         ([key, label]) =>
-          `<div><label class="form-label" for="doc-sheet-${key}">${label}</label><input id="doc-sheet-${key}" class="form-control" value="${html(this.sheetFields[key])}" ${disabled(this.busy)} /></div>`,
+          `<div><label class="form-label" for="doc-sheet-${key}">${label}</label><input id="doc-sheet-${key}" type="${key === 'date' ? 'date' : 'text'}" class="form-control" value="${html(this.sheetFields[key])}" ${disabled(this.busy)} /></div>`,
       )
       .join(
         '',

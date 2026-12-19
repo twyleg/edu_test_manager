@@ -394,13 +394,16 @@ describe('Documentation spreadsheet', () => {
     vi.stubGlobal('fetch', fetchMock);
     await authorizedDrive().writeDocumentationSheet(
       'sheet-id',
-      ['Physik', '6', 'PH6d', '2026', '1'],
+      ['Physik', '6', 'PH6d', '2026-10-03', '1'],
       [['Müller, Anna', '2+', '17,5']],
     );
     const body = JSON.parse(fetchMock.mock.calls[1][1]!.body as string);
     expect(body.requests).toHaveLength(2);
     expect(body.requests[0].updateCells.rows[1].values[0].userEnteredValue).toEqual({
       numberValue: 6,
+    });
+    expect(body.requests[0].updateCells.rows[3].values[0].userEnteredValue).toEqual({
+      numberValue: 46298,
     });
     expect(body.requests[1].updateCells.range).toEqual({
       sheetId: 7,
