@@ -636,10 +636,29 @@ test('copies the remembered template and exports current results', async ({ page
   expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['test'] });
   expect(batch.requests[1].updateCells.rows).toHaveLength(2);
   const link = page.getByRole('link', { name: 'Open Ergebnisbogen' });
-  await expect(link).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-copy/edit');
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://docs.google.com/spreadsheets/d/sheet-copy/edit',
+  );
   await expect(link).toHaveAttribute('target', '_blank');
   await page.locator('#doc-sheet').click();
   await page.locator('#doc-sheet').click();
   await expect(link).toBeVisible();
   await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
+});
+
+test('overview edits and previews a selected student', async ({ page }) => {
+  const state = await setup(page);
+  await loadExams(page);
+  await page.locator('#doc-setup').click();
+  await expect(page.locator('.documentation-table tbody tr')).toHaveCount(2);
+  await page.locator('#doc-overview-points-0').fill('18,5');
+  await page.locator('#doc-overview-mark-0').fill('2+');
+  await expect(page.locator('#doc-points')).toHaveValue('18,5');
+  await page.locator('#doc-overview-expand-0').click();
+  await expect(page.locator('#doc-overview-preview-0 img')).toBeVisible();
+  await page.screenshot({ path: 'test-results/documentation-overview.png', fullPage: true });
+  await page.locator('#doc-overview-save').click();
+  await expect(page.locator('#doc-progress')).toContainText('Saved results.json');
+  expect(JSON.parse(state.content()!)['Müller, Anna']).toEqual({ points: '18,5', mark: '2+' });
 });

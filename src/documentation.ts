@@ -2,7 +2,7 @@ import { rememberStudentFolder } from './privacy';
 import type { GoogleDrive } from './googleDrive';
 import type { DriveItem } from './types';
 import type { Subject } from './testNames';
-import { parseStudents } from './students';
+import { parseStudents, type Student } from './students';
 import { escapeHtml as html } from './view';
 import { openPagePreview } from './pagePreview';
 import { ExamCache } from './examCache';
@@ -32,6 +32,13 @@ export class DocumentationTask {
   private csv?: DriveItem;
   private rows: DocumentationRow[] = [];
   private unmatched: DriveItem[] = [];
+  private overview: { student: Student; file?: DriveItem; points: string; mark: string }[] = [];
+  private editedStudents = new Set<string>();
+  private overviewIndex?: number;
+  private overviewCrop?: string;
+  private overviewLoading = false;
+  private overviewError = '';
+  private overviewController?: AbortController;
   private base: Results = Object.create(null);
   private jsonDraft?: string;
   private replaceResults = false;
@@ -192,6 +199,14 @@ export class DocumentationTask {
     this.prefetchController?.abort();
     this.prefetchController = undefined;
     this.clearPreview();
+    this.overviewController?.abort();
+    if (this.overviewCrop) {
+      URL.revokeObjectURL(this.overviewCrop);
+    }
+    this.overviewCrop = undefined;
+    this.overviewIndex = undefined;
+    this.overview = [];
+    this.editedStudents.clear();
     this.rows = [];
     this.unmatched = [];
     this.base = Object.create(null);
@@ -356,6 +371,20 @@ export class DocumentationTask {
       }
 
       this.rows = rows;
+      this.overview = students.map(
+        (student) =>
+          rows.find((row) => row.student === student) || {
+            student,
+            ...(base[resultKey(student)] || { points: '', mark: '' }),
+          },
+      );
+      this.editedStudents.clear();
+      this.overviewController?.abort();
+      this.overviewIndex = undefined;
+      if (this.overviewCrop) {
+        URL.revokeObjectURL(this.overviewCrop);
+      }
+      this.overviewCrop = undefined;
       this.unmatched = unmatched;
       this.store = store;
       this.base = base;
@@ -410,10 +439,10 @@ export class DocumentationTask {
 
   private results(): Results {
     return this.jsonDraft === undefined
-      ? collectResults(this.rows, this.base)
+      ? collectResults(this.overview, this.base)
       : normalizeResultKeys(
           parseResults(this.jsonDraft),
-          this.rows.map((row) => row.student),
+          this.overview.map((row) => row.student),
         );
   }
 
@@ -430,7 +459,7 @@ export class DocumentationTask {
   }
 
   private hasEntries(): boolean {
-    return this.rows.some((row) => row.points.trim() || row.mark.trim());
+    return this.overview.some((row) => row.points.trim() || row.mark.trim());
   }
 
   input(id: string, value: string): void {
@@ -448,12 +477,26 @@ export class DocumentationTask {
       this.replaceResults = true;
       try {
         this.base = this.results();
-        for (const entry of this.rows) {
+        for (const entry of this.overview) {
           Object.assign(entry, this.base[resultKey(entry.student)] || { points: '', mark: '' });
         }
       } catch {
         /* Keep incomplete editor text until the user repairs it. */
       }
+    } else if (/^doc-overview-(points|mark)-\d+$/.test(id)) {
+      try {
+        this.results();
+      } catch {
+        return;
+      }
+      const match = /^doc-overview-(points|mark)-(\d+)$/.exec(id)!;
+      const entry = this.overview[Number(match[2])];
+      if (!entry) {
+        return;
+      }
+      entry[match[1] as 'points' | 'mark'] = value;
+      this.editedStudents.add(resultKey(entry.student));
+      this.jsonDraft = undefined;
     } else if (id === 'doc-points' || id === 'doc-mark') {
       try {
         this.results();
@@ -461,6 +504,7 @@ export class DocumentationTask {
         return;
       }
       row[id === 'doc-points' ? 'points' : 'mark'] = value;
+      this.editedStudents.add(resultKey(row.student));
       this.jsonDraft = undefined;
     } else {
       return;
@@ -509,19 +553,33 @@ export class DocumentationTask {
       }
       input.disabled = !valid;
     }
+    this.overview.forEach((entry, index) => {
+      for (const field of ['points', 'mark'] as const) {
+        const input = document.getElementById(
+          `doc-overview-${field}-${index}`,
+        ) as HTMLInputElement | null;
+        if (input) {
+          input.disabled = !valid;
+          if (input.value !== entry[field]) {
+            input.value = entry[field];
+          }
+        }
+      }
+    });
     const other = document.querySelector('.documentation-other-value strong');
     if (other) {
       other.textContent =
         (this.field === 'points' ? this.rows[this.index].mark : this.rows[this.index].points) ||
         'Not entered yet';
     }
-    for (const id of ['doc-save', 'doc-copy', 'doc-save-next']) {
+    for (const id of ['doc-save', 'doc-overview-save', 'doc-copy', 'doc-save-next']) {
       const button = document.getElementById(id) as HTMLButtonElement | null;
       if (button) {
         button.disabled =
           !valid ||
-          (id === 'doc-save' &&
-            (!this.drive.workflowAccess || (!this.replaceResults && !this.hasEntries()))) ||
+          ((id === 'doc-save' || id === 'doc-overview-save') &&
+            (!this.drive.workflowAccess ||
+              (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))) ||
           (id === 'doc-save-next' &&
             (!this.drive.workflowAccess ||
               Boolean(this.highlightDraft) ||
@@ -570,17 +628,28 @@ export class DocumentationTask {
     try {
       const changes = this.replaceResults
         ? this.results()
-        : collectResults(this.rows, Object.create(null));
+        : collectResults(this.overview, Object.create(null));
+      if (!this.replaceResults) {
+        for (const entry of this.overview) {
+          if (this.editedStudents.has(resultKey(entry.student))) {
+            changes[resultKey(entry.student)] = {
+              points: entry.points.trim(),
+              mark: entry.mark.trim(),
+            };
+          }
+        }
+      }
       if (!this.replaceResults && !Object.keys(changes).length) {
         throw new Error('Enter points or a mark for at least one exam before saving.');
       }
       this.base = await this.store.save(this.drive, changes, this.replaceResults);
-      for (const entry of this.rows) {
+      for (const entry of this.overview) {
         Object.assign(entry, this.base[resultKey(entry.student)] || { points: '', mark: '' });
       }
       this.jsonDraft = undefined;
       this.replaceResults = false;
       this.dirty = false;
+      this.editedStudents.clear();
       this.message = `Saved results.json in ${this.test!.name}. ${this.progressText()}`;
     } catch (error) {
       this.failure(error);
@@ -608,7 +677,52 @@ export class DocumentationTask {
     this.refresh();
   }
 
+  private async toggleOverview(index: number): Promise<void> {
+    this.overviewController?.abort();
+    if (this.overviewCrop) {
+      URL.revokeObjectURL(this.overviewCrop);
+    }
+    this.overviewCrop = undefined;
+    this.overviewError = '';
+    if (this.overviewIndex === index) {
+      this.overviewIndex = undefined;
+      this.refresh();
+      return;
+    }
+    this.overviewIndex = index;
+    const file = this.overview[index]?.file;
+    if (!file) {
+      this.refresh();
+      return;
+    }
+    const controller = new AbortController();
+    this.overviewController = controller;
+    this.overviewLoading = true;
+    this.refresh();
+    try {
+      const { corner } = await this.cache.get(file, controller.signal);
+      if (!controller.signal.aborted) {
+        this.overviewCrop = URL.createObjectURL(corner);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.overviewError = error instanceof Error ? error.message : String(error);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        this.overviewLoading = false;
+        this.refresh();
+        document.getElementById(`doc-overview-expand-${index}`)?.focus({ preventScroll: true });
+      }
+    }
+  }
+
   handle(id: string): boolean {
+    const expand = /^doc-overview-expand-(\d+)$/.exec(id);
+    if (expand && !this.busy) {
+      void this.toggleOverview(Number(expand[1]));
+      return true;
+    }
     switch (id) {
       case 'doc-sheet':
         this.expanded.sheet = !this.expanded.sheet;
@@ -681,6 +795,7 @@ export class DocumentationTask {
       case 'doc-save-next':
         void this.confirm();
         break;
+      case 'doc-overview-save':
       case 'doc-save':
         void this.save();
         break;
@@ -831,7 +946,7 @@ ${this.renderCrop()}
 </div>`
       : '';
     const results = row
-      ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries()))}>Save results.json</button></div></div>`
+      ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))}>Save results.json</button></div></div>`
       : '';
     const sheet = `<div class="documentation-export"><p class="form-text">Create an Ergebnisbogen in the test folder from the selected template and fill it with the current results.</p><div class="documentation-navigation"><span>${html(this.sheet?.name || 'No template selected')}</span><button id="doc-sheet-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose template</button></div><div class="documentation-fields">${(
       [
@@ -848,7 +963,10 @@ ${this.renderCrop()}
       .join(
         '',
       )}</div><div class="documentation-navigation">${this.exportedSheetId ? `<a class="saved-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(this.exportedSheetId)}/edit" target="_blank" rel="noopener">Open Ergebnisbogen ↗</a>` : ''}<button id="doc-sheet-export" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sheet || Boolean(validation))}>Create Ergebnisbogen</button></div></div>`;
-    const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
+    const overview = this.overview.length
+      ? `<div class="documentation-overview"><div class="section-heading"><h3>Student overview</h3><span class="form-text">${this.overview.length} students</span></div><p class="form-text">Edit points and marks here, then save your changes. Expand a student to view their exam.</p><div class="documentation-table-wrap"><table class="documentation-table"><thead><tr><th scope="col">Student</th><th scope="col">Points</th><th scope="col">Mark</th><th scope="col"><span class="visually-hidden">Exam preview</span></th></tr></thead><tbody>${this.overview.map((entry, index) => `<tr><th scope="row">${html(resultKey(entry.student))}</th>${(['points', 'mark'] as const).map((field) => `<td><input id="doc-overview-${field}-${index}" class="form-control" type="text" ${field === 'points' ? 'inputmode="decimal"' : ''} value="${html(entry[field])}" aria-label="${field === 'points' ? 'Points' : 'Mark'} for ${html(resultKey(entry.student))}" ${disabled(this.busy || Boolean(validation))}></td>`).join('')}<td><button id="doc-overview-expand-${index}" class="btn btn-sm btn-outline-secondary" aria-expanded="${this.overviewIndex === index}" aria-controls="doc-overview-preview-${index}" ${disabled(this.busy)}>${this.overviewIndex === index ? 'Hide' : 'Show'} exam<span class="visually-hidden"> for ${html(resultKey(entry.student))}</span></button></td></tr>${this.overviewIndex === index ? `<tr><td colspan="4"><div id="doc-overview-preview-${index}" class="documentation-overview-preview">${!entry.file ? '<p class="form-text">No matched exam PDF for this student.</p>' : this.overviewCrop ? `<img src="${this.overviewCrop}" alt="Top right corner of ${html(resultKey(entry.student))}’s exam">` : `<p class="form-text">${html(this.overviewLoading ? 'Loading exam preview…' : this.overviewError || 'Exam preview unavailable.')}</p>`}</div></td></tr>` : ''}`).join('')}</tbody></table></div><div class="documentation-navigation"><button id="doc-overview-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))}>Save results.json</button></div></div>`
+      : '';
+    const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>${overview}`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">
       <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Review the exams in two subtasks: first record every student’s points, then their marks.</p></div></div>
       <div role="alert" class="alert alert-danger" ${this.error ? '' : 'hidden'}>${html(this.error)}</div>
