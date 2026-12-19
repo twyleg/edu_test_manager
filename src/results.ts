@@ -131,7 +131,10 @@ export function documentationRows(
   return { rows, unmatched };
 }
 
-export function collectResults(rows: DocumentationRow[], base: Results): Results {
+export function collectResults(
+  rows: { student: Student; points: string; mark: string }[],
+  base: Results,
+): Results {
   const results = normalizeResultKeys(
     base,
     rows.map((row) => row.student),
@@ -139,7 +142,7 @@ export function collectResults(rows: DocumentationRow[], base: Results): Results
   for (const row of rows) {
     const points = row.points.trim();
     const mark = row.mark.trim();
-    if (!points && !mark) {
+    if (!points && !mark && !results[resultKey(row.student)]) {
       continue;
     }
     results[resultKey(row.student)] = { points, mark };
