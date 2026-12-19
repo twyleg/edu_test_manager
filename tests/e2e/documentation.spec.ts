@@ -628,11 +628,18 @@ test('copies the remembered template and exports current results', async ({ page
   await page.locator('#doc-sheet-level').fill('6');
   await page.locator('#doc-sheet-course').fill('PH6d');
   await page.locator('#doc-sheet-date').fill('2026-10-03');
-  await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
+  await expect(page.getByRole('link', { name: 'Open Ergebnisbogen' })).toHaveCount(0);
   await page.locator('#doc-sheet-export').click();
   await expect(page.locator('#doc-progress')).toContainText(
     'Created Ergebnisbogen in LZKs / 01_Test with 2 students',
   );
   expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['test'] });
   expect(batch.requests[1].updateCells.rows).toHaveLength(2);
+  const link = page.getByRole('link', { name: 'Open Ergebnisbogen' });
+  await expect(link).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-copy/edit');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await page.locator('#doc-sheet').click();
+  await page.locator('#doc-sheet').click();
+  await expect(link).toBeVisible();
+  await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
 });
