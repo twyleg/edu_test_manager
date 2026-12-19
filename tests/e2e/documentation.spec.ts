@@ -636,7 +636,10 @@ test('copies the remembered template and exports current results', async ({ page
   expect(copied).toEqual({ name: 'Ergebnisbogen', parents: ['test'] });
   expect(batch.requests[1].updateCells.rows).toHaveLength(2);
   const link = page.getByRole('link', { name: 'Open Ergebnisbogen' });
-  await expect(link).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/sheet-copy/edit');
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://docs.google.com/spreadsheets/d/sheet-copy/edit',
+  );
   await expect(link).toHaveAttribute('target', '_blank');
   await page.locator('#doc-sheet').click();
   await page.locator('#doc-sheet').click();
