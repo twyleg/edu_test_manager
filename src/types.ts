@@ -3,6 +3,7 @@ export interface DriveItem {
   name: string;
   mimeType: string;
   md5Checksum?: string;
+  createdTime?: string;
 }
 
 export interface PageScan {

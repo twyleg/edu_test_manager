@@ -300,7 +300,7 @@ export class DocumentationTask {
       );
       const files = await this.drive.listFolderPdfs(this.folder.id, this.controller!.signal);
       const { rows, unmatched } = documentationRows(files, students);
-      // Imported scans carry the test date in their filename. Avoid guessing if dates conflict.
+      // Prefer the test date in imported filenames; older scans may only have Drive metadata.
       if (!this.sheetFields.date) {
         try {
           const folders = await this.drive.listFolderItems(
@@ -310,7 +310,7 @@ export class DocumentationTask {
           );
           const scanFolders = folders.filter(
             (item) =>
-              ['01_Scans', '02_Korrigiert'].includes(item.name) &&
+              item.name.toLowerCase() === '01_scans' &&
               item.mimeType === 'application/vnd.google-apps.folder',
           );
           const scans = (
@@ -320,21 +320,27 @@ export class DocumentationTask {
               ),
             )
           ).flat();
-          const dates = new Set(
-            scans.flatMap((scan) => {
+          const dates = scans
+            .flatMap((scan) => {
               const match = /^(\d{4})(\d{2})(\d{2})_(?:KA|LZK)-/i.exec(scan.name);
-              if (!match) {
-                return [];
+              if (match) {
+                const date = `${match[1]}-${match[2]}-${match[3]}`;
+                const parsed = new Date(`${date}T00:00:00Z`);
+                if (
+                  Number.isFinite(parsed.getTime()) &&
+                  parsed.toISOString().slice(0, 10) === date
+                ) {
+                  return [date];
+                }
               }
-              const date = `${match[1]}-${match[2]}-${match[3]}`;
-              const parsed = new Date(`${date}T00:00:00Z`);
-              return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
-                ? [date]
+              const created = new Date(scan.createdTime || '');
+              return Number.isFinite(created.getTime())
+                ? [new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(created)]
                 : [];
-            }),
-          );
-          if (dates.size === 1) {
-            this.sheetFields.date = [...dates][0];
+            })
+            .sort();
+          if (dates.length) {
+            this.sheetFields.date = dates[0];
           }
         } catch {
           // Scan metadata is optional; the date can be entered manually.

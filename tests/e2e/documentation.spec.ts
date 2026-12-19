@@ -60,23 +60,40 @@ async function setup(
                 : []),
             ]
           : q.includes("'scans'")
-            ? [{ id: 'scan', name: '20260930_LZK-IF8a-Test.pdf', mimeType: 'application/pdf' }]
-            : q.includes("'split'")
+            ? [
+                { id: 'scan', name: '20260930_LZK-IF8a-Test.pdf', mimeType: 'application/pdf' },
+                { id: 'scan2', name: '20260928_KA-IF8a-Test.pdf', mimeType: 'application/pdf' },
+                {
+                  id: 'scan3',
+                  name: 'original.pdf',
+                  mimeType: 'application/pdf',
+                  createdTime: '2026-09-27T23:30:00Z',
+                },
+              ]
+            : q.includes("'corrected'")
               ? [
                   {
-                    id: 'anna',
-                    name: '01_Müller_Anna.pdf',
+                    id: 'corrected-scan',
+                    name: '20200101_KA-IF8a-Test.pdf',
                     mimeType: 'application/pdf',
-                    md5Checksum: 'anna-content',
-                  },
-                  {
-                    id: 'ben',
-                    name: '02_Schmidt_Ben.pdf',
-                    mimeType: 'application/pdf',
-                    md5Checksum: 'ben-content',
                   },
                 ]
-              : [];
+              : q.includes("'split'")
+                ? [
+                    {
+                      id: 'anna',
+                      name: '01_Müller_Anna.pdf',
+                      mimeType: 'application/pdf',
+                      md5Checksum: 'anna-content',
+                    },
+                    {
+                      id: 'ben',
+                      name: '02_Schmidt_Ben.pdf',
+                      mimeType: 'application/pdf',
+                      md5Checksum: 'ben-content',
+                    },
+                  ]
+                : [];
     await route.fulfill({ json: { files } });
   });
   await page.route('https://www.googleapis.com/drive/v3/files/*?*', async (route) => {
@@ -606,7 +623,7 @@ test('copies the remembered template and exports current results', async ({ page
   await expect(page.locator('#doc-sheet-body')).toContainText('Course report');
   await expect(page.locator('#doc-sheet-level')).toHaveValue('8');
   await expect(page.locator('#doc-sheet-course')).toHaveValue('8a');
-  await expect(page.locator('#doc-sheet-date')).toHaveValue('2026-09-30');
+  await expect(page.locator('#doc-sheet-date')).toHaveValue('2026-09-28');
   await page.locator('#doc-sheet-subject').fill('Physik');
   await page.locator('#doc-sheet-level').fill('6');
   await page.locator('#doc-sheet-course').fill('PH6d');

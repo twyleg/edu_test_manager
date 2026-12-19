@@ -564,7 +564,7 @@ export class GoogleDrive {
       const escaped = folderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const params = new URLSearchParams({
         q: `'${escaped}' in parents and trashed = false${mimeType ? ` and mimeType = '${mimeType}'` : ''}`,
-        fields: 'nextPageToken,incompleteSearch,files(id,name,mimeType,md5Checksum)',
+        fields: 'nextPageToken,incompleteSearch,files(id,name,mimeType,md5Checksum,createdTime)',
         pageSize: '1000',
         orderBy: 'name_natural',
         supportsAllDrives: 'true',
