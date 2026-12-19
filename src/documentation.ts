@@ -55,6 +55,7 @@ export class DocumentationTask {
   private exportedSheetId?: string;
   private sheetFields = { subject: '', level: '', course: '', date: '' };
   private indices = { points: 0, mark: 0 };
+  private missingOnly = { points: false, mark: false };
   private busyStage: 'setup' | 'points' | 'mark' | 'results' | 'sheet' = 'setup';
   private highlights = new ExamHighlights();
   private highlightDraft?: HighlightArea;
@@ -220,6 +221,7 @@ export class DocumentationTask {
     this.exportedSheetId = undefined;
     this.index = 0;
     this.indices = { points: 0, mark: 0 };
+    this.missingOnly = { points: false, mark: false };
     this.field = 'points';
     this.dirty = false;
     this.expanded = { setup: true, points: false, mark: false, results: false, sheet: false };
@@ -402,9 +404,9 @@ export class DocumentationTask {
       this.indices[this.field] = this.index;
       this.dirty = false;
       this.expanded = {
-        setup: false,
-        points: this.field === 'points',
-        mark: this.field === 'mark',
+        setup: Boolean(store.file),
+        points: !store.file && this.field === 'points',
+        mark: !store.file && this.field === 'mark',
         results: false,
         sheet: false,
       };
@@ -588,6 +590,19 @@ export class DocumentationTask {
     }
   }
 
+  private nextIndex(direction: -1 | 1): number {
+    for (
+      let index = this.index + direction;
+      index >= 0 && index < this.rows.length;
+      index += direction
+    ) {
+      if (!this.missingOnly[this.field] || !this.rows[index][this.field].trim()) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
   async confirm(): Promise<void> {
     if (this.busy || !this.rows[this.index]?.[this.field].trim()) {
       return;
@@ -597,8 +612,9 @@ export class DocumentationTask {
     } catch {
       return;
     }
-    if (this.index < this.rows.length - 1) {
-      await this.navigate(this.index + 1);
+    const next = this.nextIndex(1);
+    if (next >= 0) {
+      await this.navigate(next);
       return;
     }
     const missing = this.rows.findIndex((row) => !row[this.field].trim());
@@ -743,10 +759,21 @@ export class DocumentationTask {
         void this.load();
         break;
       case 'doc-prev':
-        void this.navigate(this.index - 1);
+        void this.navigate(this.nextIndex(-1));
         break;
       case 'doc-next':
-        void this.navigate(this.index + 1);
+        void this.navigate(this.nextIndex(1));
+        break;
+      case 'doc-filter-missing':
+        this.missingOnly[this.field] = !this.missingOnly[this.field];
+        if (this.missingOnly[this.field]) {
+          const missing = this.rows.findIndex((row) => !row[this.field].trim());
+          if (missing >= 0 && this.rows[this.index][this.field].trim()) {
+            void this.navigate(missing);
+            break;
+          }
+        }
+        this.refresh();
         break;
       case 'doc-retry':
         void this.navigate(this.index);
@@ -764,7 +791,14 @@ export class DocumentationTask {
             this.expanded[this.field] = false;
             this.field = field;
             this.expanded[field] = true;
-            void this.navigate(this.indices[field]);
+            const missing = this.rows.findIndex((row) => !row[field].trim());
+            const index =
+              this.missingOnly[field] &&
+              this.rows[this.indices[field]][field].trim() &&
+              missing >= 0
+                ? missing
+                : this.indices[field];
+            void this.navigate(index);
           }
         }
         break;
@@ -820,7 +854,11 @@ export class DocumentationTask {
 
   private renderCrop(): string {
     const area =
-      this.highlightDraft || (this.course && this.highlights.get(this.course.id, this.field));
+      this.highlightDraft ||
+      (this.course &&
+        (this.highlights.get(this.course.id, this.field) === undefined
+          ? defaultHighlight
+          : this.highlights.get(this.course.id, this.field)));
     return `<div class="name-crop documentation-crop">${this.crop ? `<div id="doc-highlight-area" class="documentation-crop-image ${this.highlightDraft ? 'highlight-editing' : ''}" role="group" aria-label="${this.field === 'points' ? 'Points' : 'Grade'} highlight area" ${this.highlightDraft ? 'tabindex="0" aria-describedby="doc-highlight-help"' : ''}><img src="${this.crop}" alt="Top right corner of the exam front page" draggable="false" />${area ? `<div id="doc-highlight-box" class="documentation-highlight" aria-hidden="true" style="left:${area.x * 100}%;top:${area.y * 100}%;width:${area.width * 100}%;height:${area.height * 100}%"></div>` : ''}</div>` : `<p>${this.busy ? 'Loading exam preview…' : 'Exam preview unavailable.'}</p>`}</div>
       <div class="documentation-highlight-controls">${this.highlightDraft ? `<p id="doc-highlight-help" class="form-text">Drag over the ${this.field === 'points' ? 'points' : 'grade'} field to highlight it for this course. Or use arrow keys to move, Shift + arrows to resize, Enter to apply and Escape to cancel.</p><button id="doc-highlight-cancel" class="btn btn-sm btn-outline-secondary">Cancel highlight</button>` : `<span class="form-text">${area ? `${this.field === 'points' ? 'Points' : 'Grade'} area highlighted for this course.` : 'Set the field area once to highlight it on each exam.'}</span><button id="doc-highlight-set" class="btn btn-sm btn-outline-secondary" ${this.busy || !this.crop ? 'disabled' : ''}>${area ? 'Adjust' : 'Set'} ${this.field === 'points' ? 'points' : 'grade'} highlight</button>${area ? `<button id="doc-highlight-clear" class="btn btn-sm btn-outline-secondary" ${this.busy ? 'disabled' : ''}>Remove highlight</button>` : ''}`}</div>`;
   }
@@ -937,13 +975,13 @@ export class DocumentationTask {
       return `<section class="subtask workspace-panel ${busy ? 'subtask-busy' : ''}" aria-busy="${busy}"><h2 class="subtask-heading"><button id="${id}" aria-expanded="${this.expanded[key]}" aria-controls="${id}-body" ${disabled(this.busy || !enabled)}><span class="step-number">${number}</span><span class="subtask-title">${title}<small id="${key === 'results' ? 'doc-count' : `doc-count-${key}`}">${html(summary)}</small></span><span class="fold-chevron" aria-hidden="true">${this.expanded[key] ? '⌃' : '⌄'}</span></button></h2><div id="${id}-body" class="subtask-body" ${this.expanded[key] ? '' : 'hidden'}>${body}</div></section>`;
     };
     const review = row
-      ? `<div class="documentation-review">            <div class="section-heading"><h3>${html(row.student.lastName)}, ${html(row.student.firstName)}</h3><span class="count-badge">Exam ${this.index + 1} of ${this.rows.length}</span></div>
+      ? `<div class="documentation-review"><div class="mb-3"><button id="doc-filter-missing" class="btn btn-sm ${this.missingOnly[this.field] ? 'btn-secondary' : 'btn-outline-secondary'}" aria-pressed="${this.missingOnly[this.field]}" ${disabled(this.busy)}>Only show students without ${this.field === 'points' ? 'points' : 'marks'}</button></div>${this.missingOnly[this.field] && this.rows.every((entry) => entry[this.field].trim()) ? '<p class="form-text">All students have an entry. Clear the filter to review them.</p>' : ''}<div ${this.missingOnly[this.field] && this.rows.every((entry) => entry[this.field].trim()) ? 'hidden' : ''}>            <div class="section-heading"><h3>${html(row.student.lastName)}, ${html(row.student.firstName)}</h3><span class="count-badge">Exam ${this.index + 1} of ${this.rows.length}</span></div>
             <p class="matching-filename">${html(row.file.name)}</p>
 ${this.renderCrop()}
             <div class="documentation-fields"><div><label for="doc-${this.field}" class="form-label">${this.field === 'points' ? 'Points' : 'Mark'}</label><input id="doc-${this.field}" type="text" autocomplete="off" ${this.field === 'points' ? 'inputmode="decimal"' : ''} class="form-control" value="${html(row[this.field])}" placeholder="${this.field === 'points' ? 'e.g. 17,5' : 'e.g. 2+'}" ${disabled(this.busy || Boolean(validation))} /></div><div class="documentation-other-value"><span class="form-label">${this.field === 'points' ? 'Mark' : 'Points'}</span><strong>${html((this.field === 'points' ? row.mark : row.points) || 'Not entered yet')}</strong></div></div>
             <p class="form-text">Press Enter to confirm and continue. Results are saved at the end of each pass; you can also save below at any time.</p>
-            <div class="documentation-navigation"><button id="doc-prev" class="btn btn-outline-secondary" ${disabled(this.busy || this.index === 0)}>Previous</button><button id="doc-full" class="btn btn-outline-secondary" ${disabled(this.busy || !this.bytes)}>View full front page</button>${!this.crop ? `<button id="doc-retry" class="btn btn-outline-secondary" ${disabled(this.busy)}>Retry preview</button>` : ''}<button id="doc-next" class="btn btn-outline-secondary" ${disabled(this.busy || this.index === this.rows.length - 1)}>Next</button><button id="doc-save-next" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || Boolean(this.highlightDraft) || !row[this.field].trim())}>${this.index === this.rows.length - 1 ? (this.field === 'points' ? 'Save points & start marks' : 'Save marks') : 'Confirm & next'}</button></div>
-</div>`
+            <div class="documentation-navigation"><button id="doc-prev" class="btn btn-outline-secondary" ${disabled(this.busy || this.nextIndex(-1) < 0)}>Previous</button><button id="doc-full" class="btn btn-outline-secondary" ${disabled(this.busy || !this.bytes)}>View full front page</button>${!this.crop ? `<button id="doc-retry" class="btn btn-outline-secondary" ${disabled(this.busy)}>Retry preview</button>` : ''}<button id="doc-next" class="btn btn-outline-secondary" ${disabled(this.busy || this.nextIndex(1) < 0)}>Next</button><button id="doc-save-next" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || Boolean(this.highlightDraft) || !row[this.field].trim())}>${this.nextIndex(1) < 0 ? (this.field === 'points' ? 'Save points & start marks' : 'Save marks') : 'Confirm & next'}</button></div>
+</div></div>`
       : '';
     const results = row
       ? `          <div class="documentation-export"><div class="section-heading"><h3>results.json</h3>${this.store?.file ? `<a class="saved-link" href="https://drive.google.com/file/d/${encodeURIComponent(this.store.file.id)}/view" target="_blank" rel="noopener">View saved file ↗</a>` : ''}</div><p class="form-text">Student keys use “Surname, Firstname”. Points and marks are stored as text; fields not yet entered are empty. Edit the JSON directly to update results, add entries or remove entries.</p><label for="doc-json" class="visually-hidden">Results JSON</label><textarea id="doc-json" class="form-control documentation-json" rows="12" aria-describedby="doc-validation" aria-invalid="${Boolean(validation)}" spellcheck="false" ${disabled(this.busy)}>${html(content)}</textarea><p id="doc-validation" class="form-text text-danger" aria-live="polite">${html(validation)}</p><div class="documentation-navigation"><button id="doc-copy" class="btn btn-outline-primary" ${disabled(this.busy || Boolean(validation))}>Copy JSON</button><button id="doc-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))}>Save results.json</button></div></div>`
@@ -964,7 +1002,7 @@ ${this.renderCrop()}
         '',
       )}</div><div class="documentation-navigation">${this.exportedSheetId ? `<a class="saved-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(this.exportedSheetId)}/edit" target="_blank" rel="noopener">Open Ergebnisbogen ↗</a>` : ''}<button id="doc-sheet-export" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sheet || Boolean(validation))}>Create Ergebnisbogen</button></div></div>`;
     const overview = this.overview.length
-      ? `<div class="documentation-overview"><div class="section-heading"><h3>Student overview</h3><span class="form-text">${this.overview.length} students</span></div><p class="form-text">Edit points and marks here, then save your changes. Expand a student to view their exam.</p><div class="documentation-table-wrap"><table class="documentation-table"><thead><tr><th scope="col">Student</th><th scope="col">Points</th><th scope="col">Mark</th><th scope="col"><span class="visually-hidden">Exam preview</span></th></tr></thead><tbody>${this.overview.map((entry, index) => `<tr><th scope="row">${html(resultKey(entry.student))}</th>${(['points', 'mark'] as const).map((field) => `<td><input id="doc-overview-${field}-${index}" class="form-control" type="text" ${field === 'points' ? 'inputmode="decimal"' : ''} value="${html(entry[field])}" aria-label="${field === 'points' ? 'Points' : 'Mark'} for ${html(resultKey(entry.student))}" ${disabled(this.busy || Boolean(validation))}></td>`).join('')}<td><button id="doc-overview-expand-${index}" class="btn btn-sm btn-outline-secondary" aria-expanded="${this.overviewIndex === index}" aria-controls="doc-overview-preview-${index}" ${disabled(this.busy)}>${this.overviewIndex === index ? 'Hide' : 'Show'} exam<span class="visually-hidden"> for ${html(resultKey(entry.student))}</span></button></td></tr>${this.overviewIndex === index ? `<tr><td colspan="4"><div id="doc-overview-preview-${index}" class="documentation-overview-preview">${!entry.file ? '<p class="form-text">No matched exam PDF for this student.</p>' : this.overviewCrop ? `<img src="${this.overviewCrop}" alt="Top right corner of ${html(resultKey(entry.student))}’s exam">` : `<p class="form-text">${html(this.overviewLoading ? 'Loading exam preview…' : this.overviewError || 'Exam preview unavailable.')}</p>`}</div></td></tr>` : ''}`).join('')}</tbody></table></div><div class="documentation-navigation"><button id="doc-overview-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))}>Save results.json</button></div></div>`
+      ? `<div class="documentation-overview"><div class="section-heading"><h3>Student overview</h3><span class="form-text">${this.overview.length} students</span></div><p class="form-text">Edit points and marks here, then save your changes. Expand a student to view their exam.</p><div class="documentation-table-wrap"><table class="documentation-table"><thead><tr><th scope="col">Student</th><th scope="col">Points</th><th scope="col">Mark</th><th scope="col"><span class="visually-hidden">Exam preview</span></th></tr></thead><tbody>${this.overview.map((entry, index) => `<tr><th scope="row">${html(resultKey(entry.student))}</th>${(['points', 'mark'] as const).map((field) => `<td><input id="doc-overview-${field}-${index}" class="form-control" type="text" ${field === 'points' ? 'inputmode="decimal"' : ''} value="${html(entry[field])}" aria-label="${field === 'points' ? 'Points' : 'Mark'} for ${html(resultKey(entry.student))}" ${disabled(this.busy || Boolean(validation))}></td>`).join('')}<td><button id="doc-overview-expand-${index}" class="btn btn-sm btn-outline-secondary" aria-expanded="${this.overviewIndex === index}" aria-controls="doc-overview-preview-${index}" ${disabled(this.busy)}><span aria-hidden="true" class="fold-chevron">${this.overviewIndex === index ? '⌃' : '⌄'}</span><span class="visually-hidden">${this.overviewIndex === index ? 'Collapse' : 'Expand'} exam for ${html(resultKey(entry.student))}</span></button></td></tr>${this.overviewIndex === index ? `<tr><td colspan="4"><div id="doc-overview-preview-${index}" class="documentation-overview-preview">${!entry.file ? '<p class="form-text">No matched exam PDF for this student.</p>' : this.overviewCrop ? `<img src="${this.overviewCrop}" alt="Top right corner of ${html(resultKey(entry.student))}’s exam">` : `<p class="form-text">${html(this.overviewLoading ? 'Loading exam preview…' : this.overviewError || 'Exam preview unavailable.')}</p>`}</div></td></tr>` : ''}`).join('')}</tbody></table></div><div class="documentation-navigation"><button id="doc-overview-save" class="btn btn-primary" ${disabled(this.busy || !this.drive.workflowAccess || Boolean(validation) || (!this.replaceResults && !this.hasEntries() && !this.editedStudents.size))}>Save results.json</button></div></div>`
       : '';
     const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>${overview}`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">

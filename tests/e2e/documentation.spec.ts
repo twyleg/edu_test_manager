@@ -170,6 +170,20 @@ async function loadExams(page: Page): Promise<void> {
   await page.locator('#doc-load').click();
   await expect(page.locator('#doc-load')).toBeEnabled();
   if (
+    (await page.locator('#doc-setup').getAttribute('aria-expanded')) === 'true' &&
+    (await page.locator('#doc-pass-points').isEnabled())
+  ) {
+    const points = await page.locator('#doc-count-points').textContent();
+    const marks = await page.locator('#doc-count-mark').textContent();
+    await page
+      .locator(
+        points?.startsWith('2 of 2') && !marks?.startsWith('2 of 2')
+          ? '#doc-pass-mark'
+          : '#doc-pass-points',
+      )
+      .click();
+  }
+  if (
     (await page.locator('#doc-results').isEnabled()) &&
     (await page.locator('#doc-results').getAttribute('aria-expanded')) === 'false'
   ) {
@@ -533,7 +547,7 @@ test('points and grade highlights use reusable course areas without downloading 
   await expect(page.locator('#doc-highlight-box')).toHaveAttribute('style', pointsStyle!);
   await page.locator('#doc-pass-mark').click();
   await expect(page.locator('#doc-mark')).toBeEnabled();
-  await expect(page.locator('#doc-highlight-box')).toHaveCount(0);
+  await expect(page.locator('#doc-highlight-box')).toBeVisible();
   await page.locator('#doc-highlight-set').click();
   for (let step = 0; step < 31; step++) {
     await page.locator('#doc-highlight-area').press('ArrowRight');
@@ -661,4 +675,29 @@ test('overview edits and previews a selected student', async ({ page }) => {
   await page.locator('#doc-overview-save').click();
   await expect(page.locator('#doc-progress')).toContainText('Saved results.json');
   expect(JSON.parse(state.content()!)['Müller, Anna']).toEqual({ points: '18,5', mark: '2+' });
+});
+
+test('existing results stay in the overview and missing filters skip recorded entries', async ({
+  page,
+}) => {
+  await setup(
+    page,
+    JSON.stringify({
+      'Müller, Anna': { points: '17', mark: '' },
+      'Schmidt, Ben': { points: '', mark: '2' },
+    }),
+  );
+  await page.locator('#doc-load').click();
+  await expect(page.locator('#doc-setup')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#doc-pass-points')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#doc-load')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Expand exam for Müller, Anna' })).toBeVisible();
+  await page.locator('#doc-pass-points').click();
+  await page.locator('#doc-filter-missing').click();
+  await expect(page.locator('.documentation-review h3')).toHaveText('Schmidt, Ben');
+  await expect(page.locator('#doc-prev')).toBeDisabled();
+  await page.locator('#doc-pass-mark').click();
+  await page.locator('#doc-filter-missing').click();
+  await expect(page.locator('.documentation-review h3')).toHaveText('Müller, Anna');
+  await expect(page.locator('#doc-next')).toBeDisabled();
 });

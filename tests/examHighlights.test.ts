@@ -50,7 +50,7 @@ describe('preview highlights', () => {
     expect(new ExamHighlights().get('course-a', 'points')).toEqual(defaultHighlight);
     expect(highlights.get('course-b', 'points')).toBeUndefined();
     highlights.set('course-a', 'points');
-    expect(new ExamHighlights().get('course-a', 'points')).toBeUndefined();
+    expect(new ExamHighlights().get('course-a', 'points')).toBeNull();
     expect(new ExamHighlights().get('course-a', 'mark')?.x).toBe(0.6);
   });
   it('uses memory without writing preferences when remembering is disabled', () => {

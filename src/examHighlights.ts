@@ -7,7 +7,7 @@ export interface HighlightArea {
   height: number;
 }
 export type ResultField = 'points' | 'mark';
-type CourseAreas = Partial<Record<ResultField, HighlightArea>>;
+type CourseAreas = Partial<Record<ResultField, HighlightArea | null>>;
 export const defaultHighlight: HighlightArea = { x: 0.1, y: 0.1, width: 0.4, height: 0.2 };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 export function highlightRectangle(
@@ -72,7 +72,7 @@ export class ExamHighlights {
         const areas: CourseAreas = {};
         for (const field of ['points', 'mark'] as const) {
           const area = (values as CourseAreas)[field];
-          if (valid(area)) {
+          if (area === null || valid(area)) {
             areas[field] = area;
           }
         }
@@ -83,7 +83,7 @@ export class ExamHighlights {
     }
   }
 
-  get(course: string, field: ResultField): HighlightArea | undefined {
+  get(course: string, field: ResultField): HighlightArea | null | undefined {
     this.load();
     return this.courses.get(course)?.[field];
   }
@@ -94,7 +94,7 @@ export class ExamHighlights {
     if (area && valid(area)) {
       values[field] = { ...area };
     } else {
-      delete values[field];
+      values[field] = null;
     }
     this.courses.set(course, values);
     try {
