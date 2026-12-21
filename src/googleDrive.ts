@@ -564,7 +564,8 @@ export class GoogleDrive {
       const escaped = folderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const params = new URLSearchParams({
         q: `'${escaped}' in parents and trashed = false${mimeType ? ` and mimeType = '${mimeType}'` : ''}`,
-        fields: 'nextPageToken,incompleteSearch,files(id,name,mimeType,md5Checksum,createdTime)',
+        fields:
+          'nextPageToken,incompleteSearch,files(id,name,mimeType,md5Checksum,createdTime,appProperties)',
         pageSize: '1000',
         orderBy: 'name_natural',
         supportsAllDrives: 'true',
@@ -859,6 +860,110 @@ export class GoogleDrive {
       },
     );
     return (await response.json()) as DriveItem;
+  }
+
+  async submitSamples(
+    root: DriveItem,
+    courseName: string,
+    testName: string,
+    testId: string,
+    files: DriveItem[],
+  ): Promise<DriveItem> {
+    const folder = async (parent: string, name: string): Promise<DriveItem> => {
+      const matches = (await this.listFolderItems(parent)).filter(
+        (item) => item.name === name && item.mimeType === folderMimeType,
+      );
+      if (matches.length > 1) {
+        throw new Error(
+          `Multiple folders named “${name}” exist. Resolve the duplicates before retrying.`,
+        );
+      }
+      return matches[0] || this.createFolder(await this.generateFileId(), name, parent);
+    };
+    const resultSheets = (await this.listFolderItems(testId)).filter(
+      (item) =>
+        item.name === 'Ergebnisbogen' &&
+        item.mimeType === 'application/vnd.google-apps.spreadsheet',
+    );
+    if (resultSheets.length !== 1) {
+      throw new Error(
+        'The test folder must contain exactly one Ergebnisbogen spreadsheet. Create one or resolve duplicates before submitting.',
+      );
+    }
+    const submissionFiles = [...files, resultSheets[0]];
+    const rootItems = await this.listFolderItems(root.id);
+    const overviews = rootItems.filter(
+      (item) =>
+        item.name.startsWith('Klausureinreichungen_Übersicht') &&
+        item.mimeType === 'application/vnd.google-apps.spreadsheet',
+    );
+    if (overviews.length !== 1) {
+      throw new Error(
+        'The sample root must contain exactly one Klausureinreichungen_Übersicht spreadsheet.',
+      );
+    }
+    const course = await folder(root.id, courseName);
+    const destination = await folder(course.id, testName.replace(/^(?:Klausuren|LZKs) \/ /, ''));
+    const existing = await this.listFolderItems(destination.id);
+    for (const file of submissionFiles) {
+      const matches = existing.filter((item) => item.name === file.name);
+      if (
+        matches.some(
+          (item) =>
+            (item as DriveItem & { appProperties?: Record<string, string> }).appProperties
+              ?.sampleSource !== file.id,
+        ) ||
+        matches.length > 1
+      ) {
+        throw new Error(
+          `“${file.name}” already exists in the sample folder. Remove or rename it before retrying.`,
+        );
+      }
+    }
+    for (const file of submissionFiles) {
+      if (existing.some((item) => item.name === file.name)) {
+        continue;
+      }
+      await this.request(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}/copy?supportsAllDrives=true&fields=id,name,mimeType`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: file.name,
+            parents: [destination.id],
+            appProperties: { sampleSource: file.id },
+          }),
+        },
+      );
+    }
+    await this.addSampleOverview(overviews[0].id, courseName, destination.id);
+    return destination;
+  }
+
+  private async addSampleOverview(id: string, course: string, folderId: string): Promise<void> {
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
+    const metadata = (await (
+      await this.request(`${base}?fields=sheets.properties`, {})
+    ).json()) as { sheets?: { properties?: { title?: string } }[] };
+    const title = metadata.sheets?.[0]?.properties?.title;
+    if (!title) {
+      throw new Error('The overview spreadsheet has no sheet.');
+    }
+    const range = `'${title.replace(/'/g, "''")}'!A:C`;
+    const url = `${base}/values/${encodeURIComponent(range)}`;
+    const data = (await (await this.request(url, {})).json()) as { values?: unknown[][] };
+    const rows = data.values || [];
+    const link = `https://drive.google.com/drive/folders/${folderId}`;
+    if (rows.some((row) => String(row[2] || '').includes(folderId))) {
+      return;
+    }
+    const index = Math.max(0, ...rows.map((row) => Number(row[0])).filter(Number.isFinite)) + 1;
+    await this.request(`${url}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [[index, course, link]] }),
+    });
   }
 
   async copyDocumentationTemplate(templateId: string, testId: string): Promise<DriveItem> {

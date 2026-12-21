@@ -471,9 +471,15 @@ test('documentation uses independent collapsible subtasks and opens marks after 
   page,
 }) => {
   const state = await setup(page);
-  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(5);
+  await expect(page.locator('#panel-documentation .subtask')).toHaveCount(6);
   await expect(page.locator('#doc-setup')).toHaveAttribute('aria-expanded', 'true');
-  for (const id of ['doc-pass-points', 'doc-pass-mark', 'doc-results', 'doc-sheet']) {
+  for (const id of [
+    'doc-pass-points',
+    'doc-pass-mark',
+    'doc-results',
+    'doc-sheet',
+    'doc-samples',
+  ]) {
     await expect(page.locator('#' + id)).toBeDisabled();
     await expect(page.locator('#' + id)).toHaveAttribute('aria-expanded', 'false');
   }
@@ -645,4 +651,21 @@ test('copies the remembered template and exports current results', async ({ page
   await page.locator('#doc-sheet').click();
   await expect(link).toBeVisible();
   await page.screenshot({ path: 'test-results/documentation-sheet.png', fullPage: true });
+});
+
+test('sorts and selects samples for review', async ({ page }) => {
+  await setup(
+    page,
+    JSON.stringify({
+      'Müller, Anna': { points: '8,5', mark: '3' },
+      'Schmidt, Ben': { points: '17', mark: '1' },
+    }),
+  );
+  await loadExams(page);
+  await page.locator('#doc-samples').click();
+  const rows = page.locator('#doc-samples-body tbody tr');
+  await expect(rows.nth(0)).toContainText('Schmidt, Ben');
+  await expect(rows.nth(1)).toContainText('Müller, Anna');
+  await rows.nth(0).getByRole('checkbox').check();
+  await expect(page.locator('#doc-samples-body')).toContainText('1 selected');
 });
