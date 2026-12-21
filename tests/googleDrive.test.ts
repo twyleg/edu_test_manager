@@ -428,3 +428,40 @@ describe('Documentation spreadsheet', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('sample submission', () => {
+  it('reuses sample copies on retry and adds an overview row', async () => {
+    const drive = authorizedDrive();
+    const folder = 'application/vnd.google-apps.folder';
+    const spreadsheet = 'application/vnd.google-apps.spreadsheet';
+    const root = { id: 'root', name: 'Root', mimeType: folder };
+    const exam = { id: 'exam', name: 'exam.pdf', mimeType: 'application/pdf' };
+    const list = vi.spyOn(drive, 'listFolderItems');
+    list.mockResolvedValueOnce([
+      { id: 'sheet', name: 'Klausureinreichungen_Übersicht_2026', mimeType: spreadsheet },
+    ]);
+    list.mockResolvedValueOnce([{ id: 'course', name: 'PH6d', mimeType: folder }]);
+    list.mockResolvedValueOnce([{ id: 'test', name: '01_Licht', mimeType: folder }]);
+    list.mockResolvedValueOnce([{ ...exam, id: 'copy', appProperties: { sampleSource: 'exam' } }]);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ sheets: [{ properties: { title: 'Overview' } }] }))
+      .mockResolvedValueOnce(
+        json({
+          values: [
+            ['Index', 'Course', 'Link'],
+            [3, 'PH5', 'old'],
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await drive.submitSamples(root, 'PH6d', '01_Licht', [exam])).toMatchObject({
+      id: 'test',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[2][1]!.body as string).values).toEqual([
+      [4, 'PH6d', 'https://drive.google.com/drive/folders/test'],
+    ]);
+  });
+});

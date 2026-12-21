@@ -67,6 +67,7 @@ let courseMenuOpen = false;
 let studentMenuOpen = false;
 let sourceBytes: Uint8Array | undefined;
 let controller: AbortController | undefined;
+let documentationPicker: 'sheet' | 'samples' = 'sheet';
 let pickerTask: 'preparation' | 'slice' | 'match' | 'drafts' | 'documentation' = 'slice';
 const examCache = new ExamCache(drive);
 examCache.setCourse(paths.course?.id);
@@ -789,12 +790,43 @@ app.addEventListener('click', (event) => {
     if (state.task === 'send' && batchSend.handle(target.id)) {
       return;
     }
-    if (target.id === 'doc-sheet-pick') {
+    if (target.dataset.samplePreview) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'page-preview-dialog';
+      dialog.setAttribute('aria-label', 'Exam preview');
+      const header = document.createElement('header');
+      header.className = 'page-preview-heading';
+      const title = document.createElement('h2');
+      title.textContent = 'Exam preview';
+      const close = document.createElement('button');
+      close.className = 'btn btn-outline-secondary';
+      close.textContent = 'Close';
+      header.append(title, close);
+      const frame = document.createElement('iframe');
+      frame.title = 'Exam preview';
+      frame.src = `https://drive.google.com/file/d/${encodeURIComponent(target.dataset.samplePreview)}/preview`;
+      frame.style.cssText = 'width:100%;height:75vh;border:0';
+      dialog.append(header, frame);
+      document.body.append(dialog);
+      close.addEventListener('click', () => dialog.close());
+      dialog.addEventListener(
+        'close',
+        () => {
+          dialog.remove();
+          target.focus();
+        },
+        { once: true },
+      );
+      dialog.showModal();
+      return;
+    }
+    if (target.id === 'doc-sheet-pick' || target.id === 'doc-samples-pick') {
+      documentationPicker = target.id === 'doc-sheet-pick' ? 'sheet' : 'samples';
       globalPicker = undefined;
       pickerTask = 'documentation';
       state.busy = 'picker';
       render();
-      drive.openPicker('sheet');
+      drive.openPicker(documentationPicker === 'sheet' ? 'sheet' : 'folder');
       return;
     }
     if (state.task === 'documentation' && documentation.handle(target.id)) {
@@ -1076,6 +1108,10 @@ app.addEventListener('change', (event) => {
     }
     return;
   }
+  if (input.dataset.sampleId !== undefined && !state.busy) {
+    documentation.selectSample(input.dataset.sampleId, input.checked);
+    return;
+  }
   if (input.dataset.sendRow !== undefined) {
     if (!state.busy) {
       batchSend.select(Number(input.dataset.sendRow), input.checked);
@@ -1203,7 +1239,11 @@ function initializeGoogle(): void {
           return;
         }
         if (pickerTask === 'documentation') {
-          documentation.acceptSheet(item);
+          if (documentationPicker === 'sheet') {
+            documentation.acceptSheet(item);
+          } else {
+            documentation.acceptSampleRoot(item);
+          }
           render();
           return;
         }

@@ -43,12 +43,22 @@ export class DocumentationTask {
   private busy = false;
   private saving = false;
   private dirty = false;
-  private expanded = { setup: true, points: false, mark: false, results: false, sheet: false };
+  private expanded = {
+    setup: true,
+    points: false,
+    mark: false,
+    results: false,
+    sheet: false,
+    samples: false,
+  };
+  private sampleRoot?: DriveItem = this.readSampleRoot();
+  private selectedSamples = new Set<string>();
+  private sampleDestination?: DriveItem;
   private sheet?: DriveItem = this.readSheet();
   private exportedSheetId?: string;
   private sheetFields = { subject: '', level: '', course: '', date: '' };
   private indices = { points: 0, mark: 0 };
-  private busyStage: 'setup' | 'points' | 'mark' | 'results' | 'sheet' = 'setup';
+  private busyStage: 'setup' | 'points' | 'mark' | 'results' | 'sheet' | 'samples' = 'setup';
   private highlights = new ExamHighlights();
   private highlightDraft?: HighlightArea;
   private highlightStart?: { x: number; y: number };
@@ -63,6 +73,79 @@ export class DocumentationTask {
     private setBusy: (busy: boolean) => void,
     private cache = new ExamCache(drive),
   ) {}
+
+  private readSampleRoot(): DriveItem | undefined {
+    try {
+      if (!rememberStudentFolder()) {
+        return undefined;
+      }
+      const item = JSON.parse(localStorage.getItem('edu-test-manager-sample-root') || 'null');
+      if (
+        item &&
+        /^[a-zA-Z0-9_-]+$/.test(item.id) &&
+        typeof item.name === 'string' &&
+        item.mimeType === 'application/vnd.google-apps.folder'
+      ) {
+        return item as DriveItem;
+      }
+    } catch {
+      /* Storage is optional. */
+    }
+    return undefined;
+  }
+
+  acceptSampleRoot(item: DriveItem): void {
+    this.sampleRoot = item;
+    if (rememberStudentFolder()) {
+      try {
+        localStorage.setItem('edu-test-manager-sample-root', JSON.stringify(item));
+      } catch {
+        /* Memory-only fallback. */
+      }
+    }
+  }
+
+  selectSample(id: string, checked: boolean): void {
+    if (checked) {
+      this.selectedSamples.add(id);
+    } else {
+      this.selectedSamples.delete(id);
+    }
+    this.refresh();
+  }
+
+  private async submitSamples(): Promise<void> {
+    if (
+      this.busy ||
+      !this.sampleRoot ||
+      !this.course ||
+      !this.test ||
+      !this.selectedSamples.size ||
+      !this.drive.workflowAccess
+    ) {
+      return;
+    }
+    try {
+      this.begin('Copying samples and updating the overview…', true, 'samples');
+      const files = this.rows
+        .filter((row) => this.selectedSamples.has(row.file.id))
+        .map((row) => row.file);
+      if (new Set(files.map((file) => file.name)).size !== files.length) {
+        throw new Error('Selected exams have duplicate filenames. Rename them before copying.');
+      }
+      this.sampleDestination = await this.drive.submitSamples(
+        this.sampleRoot,
+        this.sheetFields.course.trim() || this.course.name,
+        this.test.name,
+        files,
+      );
+      this.message = `Submitted ${files.length} sample${files.length === 1 ? '' : 's'} and updated the overview.`;
+    } catch (error) {
+      this.failure(error);
+    } finally {
+      this.end();
+    }
+  }
 
   private readSheet(): DriveItem | undefined {
     try {
@@ -207,7 +290,16 @@ export class DocumentationTask {
     this.indices = { points: 0, mark: 0 };
     this.field = 'points';
     this.dirty = false;
-    this.expanded = { setup: true, points: false, mark: false, results: false, sheet: false };
+    this.expanded = {
+      setup: true,
+      points: false,
+      mark: false,
+      results: false,
+      sheet: false,
+      samples: false,
+    };
+    this.selectedSamples.clear();
+    this.sampleDestination = undefined;
     this.highlightStart = undefined;
     this.highlightDraft = undefined;
     this.message = '';
@@ -378,7 +470,9 @@ export class DocumentationTask {
         mark: this.field === 'mark',
         results: false,
         sheet: false,
+        samples: false,
       };
+      this.selectedSamples.clear();
       this.highlightStart = undefined;
       this.highlightDraft = undefined;
 
@@ -610,6 +704,13 @@ export class DocumentationTask {
 
   handle(id: string): boolean {
     switch (id) {
+      case 'doc-samples':
+        this.expanded.samples = !this.expanded.samples;
+        this.refresh();
+        break;
+      case 'doc-samples-submit':
+        void this.submitSamples();
+        break;
       case 'doc-sheet':
         this.expanded.sheet = !this.expanded.sheet;
         this.refresh();
@@ -848,6 +949,17 @@ ${this.renderCrop()}
       .join(
         '',
       )}</div><div class="documentation-navigation">${this.exportedSheetId ? `<a class="saved-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(this.exportedSheetId)}/edit" target="_blank" rel="noopener">Open Ergebnisbogen ↗</a>` : ''}<button id="doc-sheet-export" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sheet || Boolean(validation))}>Create Ergebnisbogen</button></div></div>`;
+    const sampleRows = [...this.rows].sort((a, b) => {
+      const number = (value: string) =>
+        value.trim() && /^-?\d+(?:[.,]\d+)?$/.test(value.trim())
+          ? Number(value.replace(',', '.'))
+          : -Infinity;
+      return (
+        number(b.points) - number(a.points) ||
+        resultKey(a.student).localeCompare(resultKey(b.student))
+      );
+    });
+    const samples = `<div class="documentation-export"><p class="form-text">Choose the sample root, review exams and select any number to submit. The overview spreadsheet must be in the root folder.</p><div class="documentation-navigation"><span>${html(this.sampleRoot?.name || 'No sample root selected')}</span><button id="doc-samples-pick" class="btn btn-outline-primary" ${disabled(this.busy || !ready)}>Choose sample root</button></div><div class="table-responsive"><table class="table"><thead><tr><th scope="col">Select</th><th scope="col">Student</th><th scope="col">Points</th><th scope="col">Mark</th><th scope="col">Exam</th></tr></thead><tbody>${sampleRows.map((entry) => `<tr><td><input type="checkbox" class="form-check-input" data-sample-id="${html(entry.file.id)}" aria-label="Select ${html(resultKey(entry.student))}" ${this.selectedSamples.has(entry.file.id) ? 'checked' : ''} ${disabled(this.busy)} /></td><td>${html(resultKey(entry.student))}</td><td>${html(entry.points || '—')}</td><td>${html(entry.mark || '—')}</td><td><button class="btn btn-sm btn-outline-secondary" data-sample-preview="${html(entry.file.id)}">Review</button></td></tr>`).join('')}</tbody></table></div><div class="documentation-navigation">${this.sampleDestination ? `<a class="saved-link" href="https://drive.google.com/drive/folders/${encodeURIComponent(this.sampleDestination.id)}" target="_blank" rel="noopener">Open sample folder ↗</a>` : ''}<span>${this.selectedSamples.size} selected</span><button id="doc-samples-submit" class="btn btn-primary" ${disabled(this.busy || !ready || !this.sampleRoot || !this.selectedSamples.size)}>Submit samples</button></div></div>`;
     const setup = `<div class="derived-inputs"><div><span>Exam PDFs</span><strong>${html(this.folder?.name || 'Select a current test with a 03_Split folder')}</strong><small>${html(this.test?.name || 'Choose a current test in the topbar')}</small></div><div><span>Student list</span><strong>${html(this.csv?.name || 'Choose a student list in the topbar')}</strong><small>Shared across tasks</small></div></div><div class="panel-footer"><span>Results: ${html(this.test?.name || 'Choose a current test')} / results.json</span><button id="doc-load" class="btn btn-outline-primary" ${disabled(!ready || this.busy || !this.course || !this.test || !this.folder || !this.csv)}>${row ? 'Reload exams & results' : 'Load exams & results'}</button></div>`;
     return `<section id="panel-documentation" role="tabpanel" aria-labelledby="task-documentation">
       <div class="intro"><div><p class="eyebrow">CREATE DOCUMENTATION</p><h1>Record every result.</h1><p class="lead-copy">Review the exams in two subtasks: first record every student’s points, then their marks.</p></div></div>
@@ -858,6 +970,7 @@ ${this.renderCrop()}
       ${subtask('mark', 'doc-pass-mark', 3, 'Record marks', row ? `${this.fieldCount('mark')} of ${this.rows.length} exams recorded` : 'Available after loading exams', Boolean(row), this.field === 'mark' ? review : '')}
       ${subtask('results', 'doc-results', 4, 'Review & save results.json', row ? this.progressText() : 'Available after loading exams', Boolean(row), results)}
       ${subtask('sheet', 'doc-sheet', 5, 'Export to Google Sheets', row ? this.sheet?.name || 'Choose a template' : 'Available after loading exams', Boolean(row), sheet)}
+      ${subtask('samples', 'doc-samples', 6, 'Pick samples', row ? `${this.selectedSamples.size} selected` : 'Available after loading exams', Boolean(row), samples)}
       <div id="doc-progress" class="progress-area ${this.busy ? 'progress-active' : ''}" ${this.message ? '' : 'hidden'}><div class="progress-caption"><span role="status" aria-live="polite">${html(this.message)}</span>${this.busy && !this.saving ? '<button id="doc-cancel" class="btn btn-sm btn-outline-secondary">Cancel loading</button>' : ''}</div></div>
     </section>`;
   }
