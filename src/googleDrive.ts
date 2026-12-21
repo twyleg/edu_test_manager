@@ -866,6 +866,7 @@ export class GoogleDrive {
     root: DriveItem,
     courseName: string,
     testName: string,
+    testId: string,
     files: DriveItem[],
   ): Promise<DriveItem> {
     const folder = async (parent: string, name: string): Promise<DriveItem> => {
@@ -879,6 +880,17 @@ export class GoogleDrive {
       }
       return matches[0] || this.createFolder(await this.generateFileId(), name, parent);
     };
+    const resultSheets = (await this.listFolderItems(testId)).filter(
+      (item) =>
+        item.name === 'Ergebnisbogen' &&
+        item.mimeType === 'application/vnd.google-apps.spreadsheet',
+    );
+    if (resultSheets.length !== 1) {
+      throw new Error(
+        'The test folder must contain exactly one Ergebnisbogen spreadsheet. Create one or resolve duplicates before submitting.',
+      );
+    }
+    const submissionFiles = [...files, resultSheets[0]];
     const rootItems = await this.listFolderItems(root.id);
     const overviews = rootItems.filter(
       (item) =>
@@ -893,7 +905,7 @@ export class GoogleDrive {
     const course = await folder(root.id, courseName);
     const destination = await folder(course.id, testName.replace(/^(?:Klausuren|LZKs) \/ /, ''));
     const existing = await this.listFolderItems(destination.id);
-    for (const file of files) {
+    for (const file of submissionFiles) {
       const matches = existing.filter((item) => item.name === file.name);
       if (
         matches.some(
@@ -908,7 +920,7 @@ export class GoogleDrive {
         );
       }
     }
-    for (const file of files) {
+    for (const file of submissionFiles) {
       if (existing.some((item) => item.name === file.name)) {
         continue;
       }

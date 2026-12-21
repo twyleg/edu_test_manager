@@ -137,6 +137,7 @@ export class DocumentationTask {
         this.sampleRoot,
         this.sheetFields.course.trim() || this.course.name,
         this.test.name,
+        this.test.id,
         files,
       );
       this.message = `Submitted ${files.length} sample${files.length === 1 ? '' : 's'} and updated the overview.`;
