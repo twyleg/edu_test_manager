@@ -456,7 +456,9 @@ describe('sample submission', () => {
       ]);
       const fetchMock = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(json({ sheets: [{ properties: { title: 'Overview' } }] }))
+        .mockResolvedValueOnce(
+          json({ sheets: [{ properties: { title: 'Overview', sheetId: 7 } }] }),
+        )
         .mockResolvedValueOnce(
           json({
             values: [
@@ -473,9 +475,25 @@ describe('sample submission', () => {
         id: 'test',
       });
       expect(fetchMock).toHaveBeenCalledTimes(3);
-      expect(JSON.parse(fetchMock.mock.calls[2][1]!.body as string).values).toEqual([
-        [4, 'PH6d', 'https://drive.google.com/drive/folders/test'],
-      ]);
+      const request = JSON.parse(fetchMock.mock.calls[2][1]!.body as string).requests[0]
+        .appendCells;
+      expect(request.sheetId).toBe(7);
+      expect(request.fields).toBe(
+        'userEnteredValue,userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColorStyle',
+      );
+      expect(request.rows[0].values).toEqual(
+        [
+          { userEnteredValue: { numberValue: 4 } },
+          { userEnteredValue: { stringValue: 'PH6d' } },
+          { userEnteredValue: { stringValue: 'https://drive.google.com/drive/folders/test' } },
+        ].map((cell) => ({
+          ...cell,
+          userEnteredFormat: {
+            textFormat: { bold: false },
+            backgroundColorStyle: { rgbColor: { red: 1, green: 1, blue: 1 } },
+          },
+        })),
+      );
     },
   );
   it('copies the Ergebnisbogen next to the selected exams', async () => {
@@ -496,7 +514,7 @@ describe('sample submission', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(json({}))
       .mockResolvedValueOnce(json({}))
-      .mockResolvedValueOnce(json({ sheets: [{ properties: { title: 'Overview' } }] }))
+      .mockResolvedValueOnce(json({ sheets: [{ properties: { title: 'Overview', sheetId: 7 } }] }))
       .mockResolvedValueOnce(json({ values: [] }))
       .mockResolvedValueOnce(json({}));
     vi.stubGlobal('fetch', fetchMock);

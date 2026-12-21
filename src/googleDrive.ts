@@ -945,9 +945,10 @@ export class GoogleDrive {
     const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
     const metadata = (await (
       await this.request(`${base}?fields=sheets.properties`, {})
-    ).json()) as { sheets?: { properties?: { title?: string } }[] };
-    const title = metadata.sheets?.[0]?.properties?.title;
-    if (!title) {
+    ).json()) as { sheets?: { properties?: { title?: string; sheetId?: number } }[] };
+    const sheet = metadata.sheets?.[0]?.properties;
+    const title = sheet?.title;
+    if (!title || sheet?.sheetId === undefined) {
       throw new Error('The overview spreadsheet has no sheet.');
     }
     const range = `'${title.replace(/'/g, "''")}'!A:C`;
@@ -959,10 +960,35 @@ export class GoogleDrive {
       return;
     }
     const index = Math.max(0, ...rows.map((row) => Number(row[0])).filter(Number.isFinite)) + 1;
-    await this.request(`${url}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    await this.request(`${base}:batchUpdate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: [[index, course, link]] }),
+      body: JSON.stringify({
+        requests: [
+          {
+            appendCells: {
+              sheetId: sheet.sheetId,
+              rows: [
+                {
+                  values: [
+                    { userEnteredValue: { numberValue: index } },
+                    { userEnteredValue: { stringValue: course } },
+                    { userEnteredValue: { stringValue: link } },
+                  ].map((cell) => ({
+                    ...cell,
+                    userEnteredFormat: {
+                      textFormat: { bold: false },
+                      backgroundColorStyle: { rgbColor: { red: 1, green: 1, blue: 1 } },
+                    },
+                  })),
+                },
+              ],
+              fields:
+                'userEnteredValue,userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColorStyle',
+            },
+          },
+        ],
+      }),
     });
   }
 
