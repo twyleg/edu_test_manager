@@ -891,7 +891,7 @@ export class GoogleDrive {
       );
     }
     const course = await folder(root.id, courseName);
-    const destination = await folder(course.id, testName);
+    const destination = await folder(course.id, testName.replace(/^(?:Klausuren|LZKs) \/ /, ''));
     const existing = await this.listFolderItems(destination.id);
     for (const file of files) {
       const matches = existing.filter((item) => item.name === file.name);
