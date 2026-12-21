@@ -2194,3 +2194,56 @@ body:has(.progress-island) {
     grid-template-columns: 1fr;
   }
 }
+
+.documentation-overview {
+  padding: 24px 30px;
+  border-top: 1px solid var(--line);
+}
+.documentation-overview h3 {
+  margin: 0;
+  font-size: 20px;
+}
+.documentation-table-wrap {
+  overflow-x: auto;
+}
+.documentation-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.documentation-table th,
+.documentation-table td {
+  position: relative;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.documentation-table thead th {
+  font-size: 13px;
+}
+.documentation-table tbody th {
+  font-weight: 600;
+}
+.documentation-table td:nth-child(2),
+.documentation-table td:nth-child(3) {
+  width: 130px;
+}
+.documentation-table td:last-child {
+  width: 115px;
+  white-space: nowrap;
+}
+.documentation-overview-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+}
+.documentation-overview-preview {
+  padding: 8px 0;
+}
+@media (max-width: 600px) {
+  .documentation-overview {
+    padding: 20px;
+  }
+  .documentation-table {
+    min-width: 540px;
+  }
+}
